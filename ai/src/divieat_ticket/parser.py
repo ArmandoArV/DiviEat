@@ -21,6 +21,7 @@ from enum import Enum
 from typing import Sequence
 
 from divieat_ticket.dominio import Dinero, Producto, TicketExtraido
+from divieat_ticket.letras import LectorDeTotalEnLetras
 from divieat_ticket.ocr import LineaOCR, ResultadoOCR
 from divieat_ticket.perfiles import BloqueDeProductos, DetectorDePerfil, PerfilDeTicket
 
@@ -313,6 +314,7 @@ class AnalizadorDeTicket:
         self.extractor = extractor or ExtractorDeProductos()
         self.detector = detector or DetectorDePerfil()
         self.corrector = CorrectorDeImportes()
+        self.letras = LectorDeTotalEnLetras()
         self.metadatos = LectorDeMetadatos()
         self.ultimo_perfil: PerfilDeTicket | None = None
         self.ultimo_puntaje: float = 0.0
@@ -381,9 +383,31 @@ class AnalizadorDeTicket:
 
         # El papel se verifica a si mismo: subtotal + IVA fija el total, y el
         # total fija los importes. Se aplica al final, con el ticket completo.
+        self._cotejar_con_las_letras(ticket, clasificadas)
         self.corrector.corregir_total(ticket)
         self.corrector.corregir(ticket)
         return ticket
+
+    def _cotejar_con_las_letras(self, ticket, clasificadas) -> None:
+        """El renglon «SON:...» es un segundo testimonio del total.
+
+        Cuando los digitos y las letras discrepan, mandan las letras. El OCR
+        infla un importe agregandole un digito —el `$` que lee como 8, 5 o
+        4— pero para convertir «SEISCIENTOS TREINTA Y OCHO» en nueve mil
+        tendria que reescribir la frase.
+
+        Importa porque sin esto el cuadre se puede defender a si mismo: en un
+        ticket real los renglones y el total quedaron inflados de forma
+        consistente, la suma coincidio, y la verificacion dio verde sobre
+        datos del todo equivocados.
+        """
+        for linea in clasificadas:
+            en_letras = self.letras.leer(linea.texto_normalizado)
+            if en_letras is None or en_letras.centavos <= 0:
+                continue
+            if ticket.total_impreso is None or ticket.total_impreso != en_letras:
+                ticket.total_impreso = en_letras
+            return
 
     # ------------------------------------------------------------- auxiliares
     def _leer_subtotal_e_iva(self, ticket: TicketExtraido, texto: str) -> None:

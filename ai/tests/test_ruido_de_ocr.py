@@ -87,3 +87,64 @@ def test_el_dolar_mal_leido_entra_como_lectura_alternativa(digito):
     leido = Dinero.desde_texto(f"{digito}160.00")
     alternativas = CorrectorDeImportes().candidatos(leido)
     assert Dinero.desde_texto("160.00") in alternativas
+
+
+# --- El total escrito con letras --------------------------------------------
+
+@pytest.mark.parametrize(
+    "linea,pesos",
+    [
+        ("SON:SEISCIENTOS TREINTA Y OCHO PESOS 00/100 M.N.", 63800),
+        ("SON : CUATROCIENTOS VEINTIDOS PESOS 00/100 M", 42200),
+        ("SON:UN MIL CIENTO SETENTA Y CINCO PESOS 00/100 M.N.", 117500),
+        ("SON:MIL DOSCIENTOS CUARENTA PESOS 50/100 M.N.", 124050),
+    ],
+)
+def test_lee_el_total_escrito_con_letras(linea, pesos):
+    from divieat_ticket.letras import LectorDeTotalEnLetras
+
+    leido = LectorDeTotalEnLetras().leer(linea)
+    assert leido is not None and leido.centavos == pesos
+
+
+def test_una_frase_a_medias_no_se_lee():
+    """`CUATROCTENTOS` por `CUATROCIENTOS` salio de una foto real.
+
+    Quedarse con lo legible daria $22 en vez de $422: cada palabra que falta
+    en un numero escrito cambia el orden de magnitud, asi que una lectura
+    parcial es peor que ninguna.
+    """
+    from divieat_ticket.letras import LectorDeTotalEnLetras
+
+    assert LectorDeTotalEnLetras().leer("SON : CUATROCTENTOS VEINTIDOS PESOS 00/100") is None
+
+
+def test_las_letras_corrigen_un_total_inflado():
+    """El caso que obligo a existir a este modulo.
+
+    En un ticket real el OCR leyo `$79` como `579`, `$20` como `520`, `$259`
+    como `8259` y el total `$638` como `9638`. Los dos lados quedaron
+    inflados igual, la suma coincidio con el total, y el cuadre dio verde
+    sobre datos del todo equivocados. Las letras son el segundo testimonio
+    que rompe ese empate.
+    """
+    from divieat_ticket.ocr import LineaOCR, ResultadoOCR
+    from divieat_ticket.parser import AnalizadorDeTicket
+
+    lineas = [
+        "CANT. DESCRIPCION                  IMPORTE",
+        "1     COCA COLA                      $55.00",
+        "1     HORCHATA LATTE FRIO            579.00",
+        "1     CAZUELA WESTERN               $225.00",
+        "1     PAN MASA MADRE                 520.00",
+        "1     STEAK SANDWICH                8259.00",
+        "      TOTAL:            9638.00",
+        "SON:SEISCIENTOS TREINTA Y OCHO PESOS 00/100 M.N.",
+    ]
+    resultado = ResultadoOCR([LineaOCR(t, 0.9, i) for i, t in enumerate(lineas)])
+    ticket = AnalizadorDeTicket().analizar(resultado)
+
+    assert ticket.total_impreso is not None
+    assert ticket.total_impreso.centavos == 63800, "las letras mandan sobre los digitos"
+    assert ticket.suma_productos.centavos == 63800
+    assert ticket.cuadra()
