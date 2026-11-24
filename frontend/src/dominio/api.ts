@@ -5,8 +5,11 @@
  * el como servicio interno, asi que desde aqui no se nota que existe.
  */
 import type { Centavos } from "./dinero";
+import type { LecturaDeTicket } from "./ticket";
 
-const BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8080";
+// Mismo origen: `next.config.ts` reenvia /api al backend desde el servidor.
+// Asi el telefono solo necesita alcanzar una direccion.
+const BASE = "/api";
 
 export type EstadoCobro = "pending" | "paid" | "expired";
 
@@ -49,11 +52,14 @@ function mensajeParaLaPersona(estado: number, tecnico: string): string {
     case 502:
       return "El banco no respondió. Inténtalo de nuevo en un momento.";
     case 422:
-      // En producción no deberia llegar aqui: es el freno de pruebas, y el
-      // texto crudo ayuda a quien esta desarrollando a entender por que.
-      return process.env.NODE_ENV === "development"
-        ? `Rechazado por el backend: ${tecnico}`
-        : "No pudimos generar este cobro. Avísale al mesero.";
+      // El backend distingue dos cosas distintas con el mismo código: un
+      // ticket que no se dejó leer —y ahí su texto YA es accionable y va en
+      // español— y el freno de pruebas de pagos, que no lo es.
+      return tecnico.startsWith("test mode")
+        ? process.env.NODE_ENV === "development"
+          ? `Rechazado por el backend: ${tecnico}`
+          : "No pudimos generar este cobro. Avísale al mesero."
+        : tecnico;
     default:
       return "Algo salió mal al generar tu cobro. Inténtalo de nuevo.";
   }
@@ -100,4 +106,21 @@ export function crearCobro(datos: {
 
 export function cobrosDeOrden(orden: string): Promise<CobroCreado[]> {
   return pedir<CobroCreado[]>(`/codi/orders/${encodeURIComponent(orden)}/charges`);
+}
+
+
+/**
+ * Manda la foto del ticket a leer.
+ *
+ * El frontend solo conoce esta API: el lector vive detras de ella como
+ * servicio interno, asi que desde aqui no se nota que es otro proceso.
+ * Tarda segundos —es reconocimiento de imagen, no una consulta— y la pantalla
+ * tiene que decirlo mientras tanto.
+ */
+export function leerTicket(foto: Blob, nombre = "ticket.jpg"): Promise<LecturaDeTicket> {
+  const cuerpo = new FormData();
+  cuerpo.append("foto", foto, nombre);
+  // Sin `content-type` a mano: el navegador tiene que poner el boundary del
+  // multipart, y fijarlo rompe el parseo del otro lado.
+  return pedir<LecturaDeTicket>("/tickets/read", { method: "POST", body: cuerpo });
 }
