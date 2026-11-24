@@ -4,6 +4,12 @@ const nextConfig: NextConfig = {
   cacheComponents: true,
   partialPrefetching: true,
 
+  // Probar desde el telefono significa entrar por un tunel, y el servidor de
+  // desarrollo rechaza lo que venga de un origen que no reconoce. El rechazo
+  // sale como algo que el tunel no sabe interpretar, asi que en los logs
+  // parece que el origen esta caido cuando en realidad esta diciendo que no.
+  allowedDevOrigins: ["*.trycloudflare.com", "*.ngrok-free.app", "*.loca.lt"],
+
   // La API se sirve bajo el mismo origen que la app.
   //
   // Desde un telefono, `localhost` es el telefono: apuntar el navegador a la

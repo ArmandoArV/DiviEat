@@ -15,8 +15,9 @@ type Modo = "qr" | "ticket";
 
 export function Escaner({ modoInicial = "qr" }: { modoInicial?: Modo }) {
   const router = useRouter();
-  const { videoRef, estado, pedir, detener, tieneLinterna, linterna, alternarLinterna } =
+  const { stream, estado, pedir, detener, tieneLinterna, linterna, alternarLinterna } =
     useCamara();
+  const videoRef = useRef<HTMLVideoElement>(null);
   const [modo, setModo] = useState<Modo>(modoInicial);
   const [aviso, setAviso] = useState<string | null>(null);
   const [foto, setFoto] = useState<{ url: string; blob: Blob } | null>(null);
@@ -32,9 +33,23 @@ export function Escaner({ modoInicial = "qr" }: { modoInicial?: Modo }) {
     });
   }
 
+  // Engancha el stream cuando el <video> ya existe. Hacerlo al obtenerlo
+  // fallaba en silencio: mientras el permiso no estuviera dado, la pantalla
+  // mostraba otra cosa y el elemento no estaba montado.
   useEffect(() => {
-    pedir();
-  }, [pedir]);
+    const video = videoRef.current;
+    if (!video || !stream) return;
+    video.srcObject = stream;
+    // iOS puede rechazar el play() y hay que enterarse: un video negro sin
+    // error es lo que hace que esto parezca «no abre la cámara».
+    video.play().catch((fallo) => {
+      console.error("el video no arrancó", fallo);
+      setAviso("Toca la pantalla para activar la cámara.");
+    });
+    return () => {
+      video.srcObject = null;
+    };
+  }, [stream]);
 
   useEffect(() => () => window.clearTimeout(reintento.current), []);
 
@@ -139,7 +154,14 @@ export function Escaner({ modoInicial = "qr" }: { modoInicial?: Modo }) {
 
   return (
     <div className={estilos.escaner}>
-      <video ref={videoRef} className={estilos.video} playsInline muted />
+      <video
+        ref={videoRef}
+        className={estilos.video}
+        playsInline
+        muted
+        autoPlay
+        onClick={() => videoRef.current?.play().catch(() => {})}
+      />
       <div className={estilos.velo} />
 
       <div className={estilos.capa}>

@@ -21,8 +21,10 @@ type Capacidades = MediaTrackCapabilities & { torch?: boolean };
  * manda al usuario a buscar en los ajustes algo que no esta mal.
  */
 export function useCamara() {
-  const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  // El stream vive en estado, no en una ref, porque quien lo consume es el
+  // elemento <video> y este solo existe cuando el estado ya es "lista".
+  const [stream, setStream] = useState<MediaStream | null>(null);
   const [estado, setEstado] = useState<EstadoCamara>("inactiva");
   const [tieneLinterna, setTieneLinterna] = useState(false);
   const [linterna, setLinterna] = useState(false);
@@ -30,6 +32,7 @@ export function useCamara() {
   const detener = useCallback(() => {
     streamRef.current?.getTracks().forEach((pista) => pista.stop());
     streamRef.current = null;
+    setStream(null);
     setLinterna(false);
   }, []);
 
@@ -46,16 +49,16 @@ export function useCamara() {
 
     setEstado("pidiendo");
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
+      const flujo = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: { ideal: "environment" } },
         audio: false,
       });
-      streamRef.current = stream;
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream;
-        await videoRef.current.play().catch(() => {});
-      }
-      const pista = stream.getVideoTracks()[0];
+      streamRef.current = flujo;
+      // Asignarlo al <video> aqui no sirve: mientras el estado no sea
+      // "lista" la pantalla muestra el permiso y el elemento no existe
+      // todavia. Lo engancha un efecto cuando ambos estan presentes.
+      setStream(flujo);
+      const pista = flujo.getVideoTracks()[0];
       const capacidades = pista?.getCapabilities?.() as Capacidades | undefined;
       setTieneLinterna(Boolean(capacidades?.torch));
       setEstado("lista");
@@ -84,5 +87,5 @@ export function useCamara() {
   // Soltar la camara al salir: dejarla viva mantiene el indicador encendido.
   useEffect(() => detener, [detener]);
 
-  return { videoRef, estado, pedir, detener, tieneLinterna, linterna, alternarLinterna };
+  return { stream, estado, pedir, detener, tieneLinterna, linterna, alternarLinterna };
 }
