@@ -205,8 +205,9 @@ class ExtractorDeProductos:
     #: antes de interpretarlo; cuanto vale el importe lo sigue decidiendo
     #: `Dinero.desde_texto`, que ya resuelve si el separador es decimal.
     _RUIDO_EN_IMPORTE = (
-        (re.compile(r"(\d)\s*[.,]\s*[.,]\s*(\d{2})(?!\d)"), r"\1.\2"),
-        (re.compile(r"(\d)\s+([.,])\s*(\d{2})(?!\d)"), r"\1\2\3"),
+        (re.compile(r"(\d)\s*[.,]\s*[.,]\s*(\d{2})(?!\d)"), r"\1.\2"),   # 50.,00
+        (re.compile(r"(\d)\s+([.,])\s*(\d{2})(?!\d)"), r"\1\2\3"),       # 600 ,00
+        (re.compile(r"(\d)([.,])\s+(\d{2})(?!\d)"), r"\1\2\3"),           # 865. 00
     )
 
     @classmethod
@@ -437,7 +438,11 @@ class CorrectorDeImportes:
         opciones = [importe]
         entero, centavos = divmod(abs(importe.centavos), 100)
         texto = str(entero)
-        if len(texto) > 1 and texto[0] in "58":
+        # Que digito le sale al OCR en lugar del `$` depende de la tipografia:
+        # medido sobre los tickets reales aparecen 8 (lo mas comun), 5 y 4.
+        # Ampliar el conjunto es seguro porque `_buscar_combinacion` exige
+        # solucion unica: si dos lecturas distintas cuadran, no corrige nada.
+        if len(texto) > 1 and texto[0] in "458":
             recortado = texto[1:].lstrip("0") or "0"
             alternativa = Dinero(int(recortado) * 100 + centavos)
             if alternativa.centavos > 0 and alternativa != importe:
@@ -478,9 +483,22 @@ class CorrectorDeImportes:
         if len(ticket.productos) > self.maximo_productos:
             return 0
 
-        eleccion = self._buscar_combinacion(ticket.productos, objetivo)
-        if eleccion is None:
+        # El total se imprime con el mismo `$` que el OCR confunde, asi que es
+        # tan sospechoso como cualquier renglon. Se prueban sus lecturas
+        # alternativas y se exige que **una sola** produzca una combinacion:
+        # si dos objetivos distintos cuadran, no hay forma de saber cual leyo
+        # mal el papel y corregir seria inventar.
+        soluciones = []
+        for candidato_total in self.candidatos(objetivo):
+            combinacion = self._buscar_combinacion(ticket.productos, candidato_total)
+            if combinacion is not None:
+                soluciones.append((candidato_total, combinacion))
+        if len(soluciones) != 1:
             return 0
+
+        objetivo_elegido, eleccion = soluciones[0]
+        if objetivo_elegido != objetivo and ticket.total_impreso is not None:
+            ticket.total_impreso = objetivo_elegido
 
         cambiados = 0
         for producto, importe in zip(ticket.productos, eleccion):

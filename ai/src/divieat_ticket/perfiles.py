@@ -91,15 +91,22 @@ class PerfilSoftRestaurant(PerfilDeTicket):
     HUELLAS: tuple[re.Pattern[str], ...] = (
         re.compile(r"SOFT ?RESTAURANT"),
         re.compile(r"\bMESA:"),
-        re.compile(r"\bMESERO:"),
+        # El segmentador parte palabras: «MESE RO:DIEGO».
+        re.compile(r"\bMESE ?RO:"),
         re.compile(r"\bFOLIO:"),
-        re.compile(r"CANT:? ?DESCRIPCION"),
+        re.compile(r"CANT\W{0,3}DESCRIPCI[OU]N"),
         re.compile(r"\bSON:"),
         re.compile(r"CODIGO ?FACT"),
         re.compile(r"LUGAR DE EXPEDICION"),
     )
-    ENCABEZADO_TABLA = re.compile(r"CANT:? ?DESCRIPCION")
-    CIERRE = re.compile(r"^ ?TOTAL:")
+    # El ancla mas importante del perfil: sin ella no hay bloque, y sin bloque
+    # el perfil no aporta nada. `DESCRIPCIUN` por `DESCRIPCION` es la confusion
+    # O/U que comete el OCR en el ultimo caracter de la palabra.
+    ENCABEZADO_TABLA = re.compile(r"CANT\W{0,3}DESCRIPCI[OU]N")
+    # Lo que sigue a TOTAL varia con el ruido («TOTAL:», «TOTAL ' »):
+    # basta con que el renglon empiece ahi. `\b` evita que SUBTOTAL cierre
+    # el bloque antes de tiempo.
+    CIERRE = re.compile(r"^ ?TOTAL\b")
 
     def puntaje(self, lineas: Sequence[str]) -> float:
         texto = normalizar_para_huellas("\n".join(lineas))
