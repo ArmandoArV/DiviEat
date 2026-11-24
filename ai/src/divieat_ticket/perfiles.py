@@ -11,6 +11,7 @@ las lineas de direccion («... CP 97302») o de mesa («MESA:2Y7»).
 from __future__ import annotations
 
 import re
+import unicodedata
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from typing import Sequence
@@ -28,6 +29,38 @@ class BloqueDeProductos:
 
     def __len__(self) -> int:
         return max(0, self.fin - self.inicio)
+
+
+def normalizar_para_huellas(texto: str) -> str:
+    """Aplana las confusiones del OCR antes de buscar una huella de plantilla.
+
+    Las huellas se escribieron contra transcripciones limpias y por eso fallan
+    sobre una foto: EasyOCR devuelve `HESA :2Y7` por `MESA:2Y7`, `FOlIO;` por
+    `FOLIO:` y `LuGaR @E` por `LUGAR DE`. Cada una de esas sustituciones es
+    inocua para identificar la plantilla y fatal para un `re.search` exacto.
+
+    Esto solo alimenta la deteccion de perfil. El texto que llega al parser
+    sigue intacto: aqui se puede ser agresivo porque lo unico que esta en
+    juego es «de que POS es este papel», no cuanto cobraron.
+    """
+    plano = unicodedata.normalize("NFKD", texto)
+    plano = "".join(c for c in plano if not unicodedata.combining(c))
+    plano = plano.upper()
+    # Confusiones de forma que comete el OCR en tipografia termica.
+    plano = plano.translate(str.maketrans({
+        "H": "M",   # MESA -> HESA, MESERO -> HESERO
+        "0": "O",
+        "1": "I",
+        "5": "S",
+        "@": "D",   # LUGAR DE -> LuGaR @E
+        ";": ":",
+        ",": ":",   # FOLIO, 122903
+        ".": ":",
+    }))
+    # Espacios sobrantes alrededor del separador y entre palabras.
+    plano = re.sub(r"\s*:\s*", ":", plano)
+    plano = re.sub(r"[ \t]+", " ", plano)
+    return plano
 
 
 class PerfilDeTicket(ABC):
@@ -52,21 +85,24 @@ class PerfilDeTicket(ABC):
 class PerfilSoftRestaurant(PerfilDeTicket):
     """SOFT RESTAURANT (v11/v12 PRO): el POS mas comun en restaurantes mexicanos."""
 
+    # Se evaluan sobre `normalizar_para_huellas`, que ya aplano las
+    # confusiones del OCR. Dejan de anclarse al inicio de renglon porque el
+    # segmentador junta columnas: «PERSONAS:5 ORDEN:154» llega en una linea.
     HUELLAS: tuple[re.Pattern[str], ...] = (
-        re.compile(r"SOFT\s*RESTAURANT", re.IGNORECASE),
-        re.compile(r"^\s*MESA\s*:", re.IGNORECASE | re.MULTILINE),
-        re.compile(r"^\s*MESERO\s*:", re.IGNORECASE | re.MULTILINE),
-        re.compile(r"^\s*FOLIO\s*:", re.IGNORECASE | re.MULTILINE),
-        re.compile(r"CANT\.?\s*DESCRIPCION", re.IGNORECASE),
-        re.compile(r"^\s*SON\s*:", re.IGNORECASE | re.MULTILINE),
-        re.compile(r"CODIGO\s+FACT", re.IGNORECASE),
-        re.compile(r"LUGAR\s+DE\s+EXPEDICION", re.IGNORECASE),
+        re.compile(r"SOFT ?RESTAURANT"),
+        re.compile(r"\bMESA:"),
+        re.compile(r"\bMESERO:"),
+        re.compile(r"\bFOLIO:"),
+        re.compile(r"CANT:? ?DESCRIPCION"),
+        re.compile(r"\bSON:"),
+        re.compile(r"CODIGO ?FACT"),
+        re.compile(r"LUGAR DE EXPEDICION"),
     )
-    ENCABEZADO_TABLA = re.compile(r"CANT\.?\s*DESCRIPCION", re.IGNORECASE)
-    CIERRE = re.compile(r"^\s*TOTAL\s*:", re.IGNORECASE)
+    ENCABEZADO_TABLA = re.compile(r"CANT:? ?DESCRIPCION")
+    CIERRE = re.compile(r"^ ?TOTAL:")
 
     def puntaje(self, lineas: Sequence[str]) -> float:
-        texto = "\n".join(lineas)
+        texto = normalizar_para_huellas("\n".join(lineas))
         encontradas = sum(1 for huella in self.HUELLAS if huella.search(texto))
         base = encontradas / len(self.HUELLAS)
         if not self.ENCABEZADO_TABLA.search(texto):
@@ -77,11 +113,14 @@ class PerfilSoftRestaurant(PerfilDeTicket):
         return base
 
     def localizar_productos(self, lineas: Sequence[str]) -> BloqueDeProductos | None:
+        # Mismo aplanado que las huellas: el encabezado llega como
+        # «CANT. DESCRIPCION» o «CANT, DESCRIPCION» segun le toque al OCR.
         inicio = fin = None
         for indice, linea in enumerate(lineas):
-            if inicio is None and self.ENCABEZADO_TABLA.search(linea):
+            plano = normalizar_para_huellas(linea)
+            if inicio is None and self.ENCABEZADO_TABLA.search(plano):
                 inicio = indice + 1
-            elif inicio is not None and self.CIERRE.search(linea):
+            elif inicio is not None and self.CIERRE.search(plano):
                 fin = indice
                 break
         if inicio is None:
@@ -180,6 +219,12 @@ class PerfilGenerico(PerfilDeTicket):
 class DetectorDePerfil:
     """Elige el perfil con mayor puntaje; `PerfilGenerico` siempre empata al fondo."""
 
+    #: Debajo de esto, nombrar una plantilla concreta es mentir en el
+    #: diagnostico: dos huellas sueltas las comparte media industria. El perfil
+    #: debil ya degradaba solo —sin su encabezado no acota el bloque— pero
+    #: reportarlo como «SOFT RESTAURANT» manda a depurar al lugar equivocado.
+    UMBRAL_MINIMO = 0.25
+
     def __init__(self, perfiles: Sequence[PerfilDeTicket] | None = None) -> None:
         self.perfiles = list(perfiles) if perfiles else [
             PerfilSoftRestaurant(), PerfilMiyabi(), PerfilTablaGenerica(), PerfilGenerico()
@@ -187,7 +232,11 @@ class DetectorDePerfil:
 
     def detectar(self, lineas: Sequence[str]) -> tuple[PerfilDeTicket, float]:
         puntuados = [(perfil, perfil.puntaje(lineas)) for perfil in self.perfiles]
-        return max(puntuados, key=lambda par: par[1])
+        perfil, score = max(puntuados, key=lambda par: par[1])
+        if score < self.UMBRAL_MINIMO and not isinstance(perfil, PerfilGenerico):
+            generico = next(p for p in self.perfiles if isinstance(p, PerfilGenerico))
+            return generico, generico.puntaje(lineas)
+        return perfil, score
 
     def diagnostico(self, lineas: Sequence[str]) -> dict[str, float]:
         return {p.nombre: round(p.puntaje(lineas), 3) for p in self.perfiles}

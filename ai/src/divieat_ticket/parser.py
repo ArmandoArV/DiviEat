@@ -198,7 +198,25 @@ class ExtractorDeProductos:
     )
     _UNITARIO = re.compile(r"[@xX]\s*\$?\s*(?P<valor>[\d.,]+)")
 
+    #: El OCR parte los importes de formas que el regex no perdona, y el
+    #: renglon entero se pierde: `$600 ,00` mete un espacio antes del
+    #: separador y `850,.00` duplica el separador. Medido en un ticket de
+    #: SOFT RESTAURANT, eso solo tiraba 5 de 9 productos. Se repara el texto
+    #: antes de interpretarlo; cuanto vale el importe lo sigue decidiendo
+    #: `Dinero.desde_texto`, que ya resuelve si el separador es decimal.
+    _RUIDO_EN_IMPORTE = (
+        (re.compile(r"(\d)\s*[.,]\s*[.,]\s*(\d{2})(?!\d)"), r"\1.\2"),
+        (re.compile(r"(\d)\s+([.,])\s*(\d{2})(?!\d)"), r"\1\2\3"),
+    )
+
+    @classmethod
+    def limpiar_importe(cls, texto: str) -> str:
+        for patron, reemplazo in cls._RUIDO_EN_IMPORTE:
+            texto = patron.sub(reemplazo, texto)
+        return texto
+
     def extraer(self, texto: str, confianza: float, indice: int) -> Producto | None:
+        texto = self.limpiar_importe(texto)
         coincidencia = self._PRODUCTO.match(texto)
         if coincidencia is None:
             return None
@@ -301,7 +319,13 @@ class AnalizadorDeTicket:
 
     # ------------------------------------------------------------------ pasos
     def clasificar(self, resultado: ResultadoOCR) -> list[LineaClasificada]:
-        normalizadas = [self.normalizador.normalizar(l.texto) for l in resultado]
+        # La reparacion de importes partidos va aqui, no en el extractor:
+        # el clasificador decide antes si un renglon es producto, y con
+        # «$600 ,00» sin reparar lo descartaba de entrada.
+        normalizadas = [
+            ExtractorDeProductos.limpiar_importe(self.normalizador.normalizar(l.texto))
+            for l in resultado
+        ]
         self.ultimo_perfil, self.ultimo_puntaje = self.detector.detectar(normalizadas)
         self.ultimo_bloque = self.ultimo_perfil.localizar_productos(normalizadas)
 

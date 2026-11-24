@@ -315,6 +315,24 @@ class CadenaDePreproceso:
         self.operaciones = operaciones
 
     @classmethod
+    def para_motor_fotografico(
+        cls, config: ConfiguracionPreproceso | None = None
+    ) -> "CadenaDePreproceso":
+        """Solo escalado, para motores entrenados con fotos naturales.
+
+        EasyOCR trae su propio preprocesamiento y aprendio sobre fotografias,
+        no sobre binarizaciones. Pasarle `por_defecto` le quita informacion que
+        iba a usar: medido sobre los seis tickets reales, la cadena completa
+        extrae 12 productos y ninguno cuadra, mientras que solo escalar extrae
+        30 y uno cuadra exacto contra su total impreso.
+
+        `por_defecto` sigue siendo la correcta para la CRNN propia, que si
+        espera texto binarizado.
+        """
+        config = config or ConfiguracionPreproceso()
+        return cls([EscaladoAAlto(config.alto_objetivo)])
+
+    @classmethod
     def por_defecto(cls, config: ConfiguracionPreproceso | None = None) -> "CadenaDePreproceso":
         config = config or ConfiguracionPreproceso()
         return cls(
