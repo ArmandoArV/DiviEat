@@ -74,7 +74,7 @@ signed body at it. This is the whole chain — signature, Mongo write,
 idempotency — and it needs no key:
 
 ```bash
-export PEY_WEBHOOK_SECRET='whsec_cHJ1ZWJhLWRlLWhhY2thdGhvbg=='
+export PEY_WEBHOOK_SECRET="whsec_$(openssl rand -base64 24)"
 docker compose up -d
 docker compose exec -T mongo mongosh --quiet divieat --eval '
   db.codi_charges.insertOne({id:"qr-demo",order:"2471",diner:"mariana",
@@ -84,6 +84,9 @@ docker compose exec -T mongo mongosh --quiet divieat --eval '
 
 Then sign `{"type":"codi.qr.payment_received","codiQrId":"qr-demo",...}` with
 that secret into `webhook-id`, `webhook-timestamp` and `webhook-signature`.
+Generate it rather than pasting one: a literal `whsec_` blob in a tracked file
+trips secret scanners, and a reader who copies it is running with a secret
+that is now public.
 Delivering it twice should answer `applied:true` then `applied:false`, and
 leave the charge paid exactly once.
 

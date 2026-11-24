@@ -8,6 +8,7 @@ authors = [
 ]
 requires-python = ">=3.14"
 dependencies = [
+    "divieat-ticket[easyocr]",
     "dotenv>=0.9.9",
     "fastapi[standard]>=0.165.0",
     "httpx>=0.28.1",
@@ -32,3 +33,6 @@ dev = [
 # `app.py` y `database.py` viven en la raiz, no en src/.
 pythonpath = ["."]
 testpaths = ["tests"]
+
+[tool.uv.sources]
+divieat-ticket = { path = "../ai", editable = true }

@@ -28,3 +28,11 @@ class MontoFueraDePrueba(ErrorDeDominio):
 
 class CobroNoEncontrado(ErrorDeDominio):
     pass
+
+
+class TicketIlegible(ErrorDeDominio):
+    """El OCR no pudo sacar nada util de la foto.
+
+    Es un caso esperado, no una falla del servidor: la respuesta tiene que
+    poder decirle a alguien «vuelve a tomar la foto».
+    """

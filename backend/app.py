@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).parent / "src"))
 from backend.config import obtener_ajustes  # noqa: E402
 from backend.middleware.errors import registrar_manejadores  # noqa: E402
 from backend.repositories.charges import RepositorioDeCobros  # noqa: E402
-from backend.routes import codi, webhooks  # noqa: E402
+from backend.routes import codi, ocr, webhooks  # noqa: E402
 from database import db, test_database_connection  # noqa: E402
 
 logging.basicConfig(level=logging.INFO)
@@ -51,6 +51,7 @@ app.add_middleware(
 
 registrar_manejadores(app)
 app.include_router(codi.router)
+app.include_router(ocr.router)
 app.include_router(webhooks.router)
 
 

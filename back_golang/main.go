@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/gofiber/fiber/v3"
+	fibercors "github.com/gofiber/fiber/v3/middleware/cors"
 	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
 
@@ -71,12 +72,28 @@ func main() {
 		ErrorHandler: middleware.ErrorHandler,
 	})
 
+	// Without this the browser never even sends the request: the front end
+	// is served from a different origin than the API, and a failed preflight
+	// looks exactly like the backend being down.
+	app.Use(fibercors.New(fibercors.Config{
+		AllowOrigins: cfg.AllowedOrigins,
+		AllowMethods: []string{fiber.MethodGet, fiber.MethodPost, fiber.MethodOptions},
+		AllowHeaders: []string{"Content-Type"},
+	}))
+
 	codi := controllers.NewCodiController(
 		classes.NewPeyClient(cfg.PeyAPIKey, cfg.PeyBaseURL),
 		charges,
 		cfg,
 	)
-	routes.Register(app, codi, verifier, cfg)
+	ocr := controllers.NewOCRController(
+		classes.NewOCRClient(cfg.OCRServiceURL, cfg.OCRTimeout),
+	)
+	if !cfg.OCRConfigured() {
+		slog.Warn("OCR_SERVICE_URL is empty; reading a ticket photo will answer 503")
+	}
+
+	routes.Register(app, codi, ocr, verifier, cfg)
 
 	slog.Info("listening", "port", cfg.Port)
 	if err := app.Listen(":" + cfg.Port); err != nil {

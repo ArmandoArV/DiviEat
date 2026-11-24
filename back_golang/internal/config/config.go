@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"os"
 	"strconv"
+	"strings"
+	"time"
 
 	"github.com/joho/godotenv"
 
@@ -27,6 +29,15 @@ type Config struct {
 	// backend refuses anything above TestMaxAmount.
 	TestMode      bool
 	TestMaxAmount utils.Cents
+
+	// The Python ticket reader. Reading a photo is seconds of CPU, so its
+	// timeout is an order of magnitude above the payment calls.
+	OCRServiceURL string
+	OCRTimeout    time.Duration
+
+	// Browsers that may call this API. Not `*`: this endpoint creates
+	// charges, and an allowlist costs one environment variable.
+	AllowedOrigins []string
 }
 
 func Load() (*Config, error) {
@@ -58,11 +69,17 @@ func Load() (*Config, error) {
 		PeyQRExpiry:      expiry,
 		TestMode:         env("PEY_TEST_MODE", "true") == "true",
 		TestMaxAmount:    ceiling,
+		OCRServiceURL:    env("OCR_SERVICE_URL", ""),
+		OCRTimeout:       time.Duration(envInt("OCR_TIMEOUT_SECONDS", 90)) * time.Second,
+		AllowedOrigins:   origins(),
 	}, nil
 }
 
 // PeyConfigured reports whether charges can be created at all.
 func (c *Config) PeyConfigured() bool { return c.PeyAPIKey != "" }
+
+// OCRConfigured reports whether the ticket reader can be reached.
+func (c *Config) OCRConfigured() bool { return c.OCRServiceURL != "" }
 
 func env(key, fallback string) string {
 	if v := os.Getenv(key); v != "" {
@@ -76,4 +93,24 @@ func envInt(key string, fallback int) int {
 		return v
 	}
 	return fallback
+}
+
+// Dev defaults cover a Next server on its usual ports, over both spellings of
+// localhost, because the browser treats them as different origins.
+func origins() []string {
+	if crudo := os.Getenv("ALLOWED_ORIGINS"); crudo != "" {
+		partes := strings.Split(crudo, ",")
+		limpio := make([]string, 0, len(partes))
+		for _, p := range partes {
+			if p = strings.TrimSpace(p); p != "" {
+				limpio = append(limpio, p)
+			}
+		}
+		return limpio
+	}
+	return []string{
+		"http://localhost:3000", "http://127.0.0.1:3000",
+		"http://localhost:3001", "http://127.0.0.1:3001",
+		"http://localhost:3002", "http://127.0.0.1:3002",
+	}
 }

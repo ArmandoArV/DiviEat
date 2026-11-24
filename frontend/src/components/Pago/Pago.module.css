@@ -1,0 +1,165 @@
+.desglose {
+  padding: var(--space-5);
+  border: 1px solid var(--color-border-default);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface-base);
+}
+
+.renglon {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--space-2) 0;
+}
+
+.etiqueta {
+  color: var(--color-text-secondary);
+  font-size: 15px;
+}
+
+.monto {
+  font-size: 15px;
+  font-weight: var(--peso-bold);
+}
+
+.linea {
+  height: 1px;
+  margin: var(--space-2) 0;
+  background: var(--color-border-default);
+}
+
+.totalEtiqueta {
+  font-size: 16px;
+  font-weight: var(--peso-extrabold);
+}
+
+.totalMonto {
+  font-size: 22px;
+  font-weight: var(--peso-black);
+}
+
+.seccion {
+  margin-top: var(--space-6);
+  color: var(--color-text-muted);
+  font-size: 12px;
+  font-weight: var(--peso-extrabold);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.metodo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-top: var(--space-3);
+  padding: var(--space-4) var(--space-5);
+  border: 2px solid var(--color-primary-base);
+  border-radius: var(--radius-lg);
+  background: var(--color-primary-tint);
+}
+
+.metodoNombre {
+  font-size: 19px;
+  font-weight: var(--peso-extrabold);
+}
+
+.metodoDetalle {
+  color: var(--color-text-secondary);
+  font-size: 14px;
+}
+
+.pasos {
+  margin-top: var(--space-4);
+  padding: var(--space-5);
+  border: 1px solid var(--color-border-default);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface-base);
+}
+
+.paso {
+  display: flex;
+  gap: var(--space-3);
+  padding: var(--space-2) 0;
+}
+
+.num {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: var(--radius-full);
+  background: var(--color-primary-soft);
+  color: var(--color-primary-shadow);
+  font-size: 13px;
+  font-weight: var(--peso-extrabold);
+}
+
+.pasoTexto {
+  font-size: 15px;
+  line-height: 22px;
+}
+
+.seguridad {
+  display: flex;
+  gap: var(--space-3);
+  margin-top: var(--space-4);
+  padding: var(--space-4);
+  border-radius: var(--radius-md);
+  background: var(--color-success-soft);
+  color: var(--color-success-base);
+  font-size: 14px;
+  font-weight: var(--peso-bold);
+  line-height: 20px;
+}
+
+/* --- el QR ya emitido --- */
+.qrCaja {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: var(--space-5);
+  border: 1px solid var(--color-border-default);
+  border-radius: var(--radius-xl);
+  background: var(--color-surface-base);
+  text-align: center;
+}
+
+.qrCaja img {
+  width: 100%;
+  max-width: 260px;
+  height: auto;
+}
+
+.qrMonto {
+  margin-bottom: var(--space-3);
+  font-size: 32px;
+  font-weight: var(--peso-black);
+}
+
+.qrAyuda {
+  margin-top: var(--space-4);
+  color: var(--color-text-secondary);
+  font-size: 15px;
+  line-height: 22px;
+}
+
+.vence {
+  margin-top: var(--space-2);
+  color: var(--color-text-muted);
+  font-size: 13px;
+}
+
+.error {
+  margin-top: var(--space-4);
+  padding: var(--space-4);
+  border: 1px solid var(--color-red-base);
+  border-radius: var(--radius-md);
+  background: var(--color-red-soft);
+  color: var(--color-red-shadow);
+  font-size: 14px;
+  font-weight: var(--peso-bold);
+  line-height: 20px;
+}
