@@ -25,10 +25,19 @@ COPY ai/src ./ai/src
 COPY backend/pyproject.toml backend/uv.lock ./backend/
 
 WORKDIR /app/backend
-RUN uv sync --frozen --no-dev
 
-COPY backend/app.py backend/database.py ./
+# `--no-install-project` instala solo las dependencias. Sin el, uv intenta
+# construir tambien este paquete y se topa con que su codigo todavia no esta
+# copiado — que es el punto de copiarlo despues: las dependencias pesan
+# cientos de megabytes y no cambian cuando cambia una ruta.
+RUN uv sync --frozen --no-dev --no-install-project
+
+# El README va porque `pyproject.toml` lo declara como `readme`, y sin el
+# uv se niega a construir el paquete.
+COPY backend/README.md backend/app.py backend/database.py ./
 COPY backend/src ./src
+
+RUN uv sync --frozen --no-dev
 
 # --- runtime -------------------------------------------------------------
 FROM python:3.14-slim AS run
