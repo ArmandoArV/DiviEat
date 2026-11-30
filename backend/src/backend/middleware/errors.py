@@ -12,6 +12,7 @@ from fastapi.responses import JSONResponse
 from backend.middleware.webhook_signature import FirmaInvalida
 from backend.types.errores import (
     CobroNoEncontrado,
+    TicketIlegible,
     ErrorDePey,
     MontoFueraDePrueba,
     PeyNoConfigurado,
@@ -25,6 +26,8 @@ CODIGOS = {
     MontoFueraDePrueba: status.HTTP_422_UNPROCESSABLE_CONTENT,
     CobroNoEncontrado: status.HTTP_404_NOT_FOUND,
     FirmaInvalida: status.HTTP_401_UNAUTHORIZED,
+    # 422: la peticion estaba bien formada, el papel no se dejo leer.
+    TicketIlegible: status.HTTP_422_UNPROCESSABLE_CONTENT,
 }
 
 

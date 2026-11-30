@@ -1,0 +1,120 @@
+.aviso {
+  padding: var(--space-4);
+  border-radius: var(--radius-md);
+  background: var(--color-amber-soft);
+  color: var(--color-text-primary);
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.avisoOk {
+  background: var(--color-success-soft);
+  color: var(--color-success-base);
+  font-weight: var(--peso-bold);
+}
+
+.lista {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin-top: var(--space-4);
+}
+
+.renglon {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border: 1px solid var(--color-border-default);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface-base);
+}
+
+/* Un renglón reparado por cuadre no se leyó limpio: se marca para que la
+   mirada vaya ahí primero, que es la razón de existir de esta pantalla. */
+.dudoso {
+  border: 2px solid var(--color-amber-base);
+  background: var(--color-amber-soft);
+}
+
+/* Reparado y corroborado por el total: digno de una mirada, no de una
+   alarma. El ámbar se reserva para lo que de verdad no se resolvió. */
+.ajustado {
+  border-color: var(--color-border-strong);
+  background: var(--color-surface-muted);
+}
+
+.cantidad {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: var(--radius-md);
+  background: var(--color-surface-muted);
+  font-size: 15px;
+  font-weight: var(--peso-extrabold);
+}
+
+.info {
+  flex: 1;
+  min-width: 0;
+}
+
+.nombre {
+  display: block;
+  font-size: 17px;
+  font-weight: var(--peso-extrabold);
+  line-height: 23px;
+}
+
+.meta {
+  display: block;
+  color: var(--color-text-muted);
+  font-size: 13px;
+  line-height: 19px;
+}
+
+.metaDudoso {
+  color: var(--color-amber-shadow);
+  font-weight: var(--peso-bold);
+}
+
+.precio {
+  flex: none;
+  font-size: 19px;
+  font-weight: var(--peso-black);
+}
+
+.cuadre {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border-radius: var(--radius-md);
+  background: var(--color-success-soft);
+  color: var(--color-success-base);
+  font-size: 14px;
+  font-weight: var(--peso-bold);
+  line-height: 20px;
+}
+
+.cuadreMal {
+  background: var(--color-amber-soft);
+  color: var(--color-amber-shadow);
+}
+
+.vacio {
+  padding: var(--space-8) var(--space-5);
+  color: var(--color-text-secondary);
+  text-align: center;
+}
+
+.origen {
+  margin-top: var(--space-5);
+  color: var(--color-text-muted);
+  font-size: 12px;
+  line-height: 18px;
+  text-align: center;
+}

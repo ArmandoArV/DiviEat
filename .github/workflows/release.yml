@@ -1,0 +1,173 @@
+# Despliegue a Azure Container Apps al publicar un release.
+#
+# Las imagenes se construyen DENTRO de ACR (`az acr build`), no en el runner:
+# el servicio de OCR arrastra PyTorch y pesa varios gigabytes, asi que subirlo
+# desde GitHub seria la parte lenta del despliegue. Construirlo donde vive el
+# registro se ahorra ese viaje entero.
+name: Release a Azure
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      minReplicas:
+        description: "Replicas minimas. 1 mantiene todo caliente para probar; 0 deja de cobrar mientras nadie lo usa."
+        type: choice
+        options: ["1", "0"]
+        default: "1"
+      testMode:
+        description: "Freno de gasto de Pey. Apagarlo permite cobros reales."
+        type: choice
+        options: ["true", "false"]
+        default: "true"
+
+# Federacion OIDC en vez de un secreto de larga vida: GitHub prueba su
+# identidad ante Azure en cada corrida y no hay credencial que rotar.
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: release-azure
+  cancel-in-progress: false
+
+env:
+  LOCATION: centralus
+  PROJECT: divieat
+  ENVIRONMENT: dev
+
+jobs:
+  desplegar:
+    name: Construir y desplegar
+    runs-on: ubuntu-latest
+    environment: azure-dev
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Entrar a Azure
+        uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      # Primera pasada: crea lo que falte. Es idempotente, asi que correrla
+      # siempre cuesta poco y evita que la infraestructura se quede atras.
+      - name: Provisionar la infraestructura
+        id: infra
+        run: |
+          az deployment sub create \
+            --name "divieat-infra-${{ github.run_number }}" \
+            --location "$LOCATION" \
+            --template-file back_golang/infra/main.bicep \
+            --parameters \
+              projectName="$PROJECT" \
+              environmentName="$ENVIRONMENT" \
+              location="$LOCATION" \
+              minReplicas="${{ inputs.minReplicas || '1' }}" \
+              testMode="${{ inputs.testMode || 'true' }}" \
+              peyApiKey="${{ secrets.PEY_API_KEY }}" \
+              peyWebhookSecret="${{ secrets.PEY_WEBHOOK_SECRET }}" \
+              mongodbUri="${{ secrets.MONGODB_URI }}" \
+            --query properties.outputs \
+            --output json > salida.json
+
+          echo "registry=$(jq -r .registryName.value salida.json)" >> "$GITHUB_OUTPUT"
+          echo "grupo=$(jq -r .resourceGroup.value salida.json)" >> "$GITHUB_OUTPUT"
+
+      - name: Etiqueta de esta version
+        id: tag
+        run: echo "tag=${{ github.event.release.tag_name || github.sha }}" >> "$GITHUB_OUTPUT"
+
+      # Las tres en paralelo: el OCR tarda varios minutos y no tiene por que
+      # bloquear a las otras dos.
+      - name: Construir las imagenes
+        env:
+          ACR: ${{ steps.infra.outputs.registry }}
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          set -euo pipefail
+
+          az acr build --registry "$ACR" --image "api:$TAG" \
+            --file back_golang/Dockerfile back_golang &
+          api=$!
+
+          az acr build --registry "$ACR" --image "web:$TAG" \
+            --file frontend/Dockerfile frontend &
+          web=$!
+
+          # Contexto la raiz: el lector necesita `backend/` y `ai/`.
+          az acr build --registry "$ACR" --image "ocr:$TAG" \
+            --file backend/Dockerfile . &
+          ocr=$!
+
+          fallo=0
+          for pid in $api $web $ocr; do wait "$pid" || fallo=1; done
+          exit $fallo
+
+      # Segunda pasada: ahora que las imagenes existen, apuntar las apps.
+      - name: Desplegar
+        id: desplegar
+        env:
+          ACR: ${{ steps.infra.outputs.registry }}
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          servidor="${ACR}.azurecr.io"
+          az deployment sub create \
+            --name "divieat-apps-${{ github.run_number }}" \
+            --location "$LOCATION" \
+            --template-file back_golang/infra/main.bicep \
+            --parameters \
+              projectName="$PROJECT" \
+              environmentName="$ENVIRONMENT" \
+              location="$LOCATION" \
+              minReplicas="${{ inputs.minReplicas || '1' }}" \
+              testMode="${{ inputs.testMode || 'true' }}" \
+              apiImage="${servidor}/api:${TAG}" \
+              webImage="${servidor}/web:${TAG}" \
+              ocrImage="${servidor}/ocr:${TAG}" \
+              peyApiKey="${{ secrets.PEY_API_KEY }}" \
+              peyWebhookSecret="${{ secrets.PEY_WEBHOOK_SECRET }}" \
+              mongodbUri="${{ secrets.MONGODB_URI }}" \
+            --query properties.outputs \
+            --output json > salida.json
+
+          {
+            echo "web=$(jq -r .webUrl.value salida.json)"
+            echo "api=$(jq -r .apiUrl.value salida.json)"
+            echo "webhook=$(jq -r .webhookUrl.value salida.json)"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Comprobar que responden
+        run: |
+          set -euo pipefail
+          api="${{ steps.desplegar.outputs.api }}"
+          web="${{ steps.desplegar.outputs.web }}"
+
+          # Las apps tardan en arrancar; se reintenta en vez de fallar al
+          # primer intento sobre algo que todavia esta levantandose.
+          for intento in $(seq 1 30); do
+            if curl -sf --max-time 10 "$api/health" > /dev/null; then break; fi
+            echo "  la API no responde todavia (intento $intento)"; sleep 10
+          done
+          curl -sf --max-time 10 "$api/health" | tee /dev/stderr
+
+          curl -sf -o /dev/null --max-time 15 "$web" \
+            && echo "la web responde" \
+            || { echo "la web no responde"; exit 1; }
+
+      - name: Resumen
+        run: |
+          {
+            echo "## DiviEat desplegado"
+            echo
+            echo "| | |"
+            echo "|---|---|"
+            echo "| Web | ${{ steps.desplegar.outputs.web }} |"
+            echo "| API | ${{ steps.desplegar.outputs.api }} |"
+            echo "| Webhook de Pey | \`${{ steps.desplegar.outputs.webhook }}\` |"
+            echo
+            echo "Registra esa URL de webhook en el portal de Pey, en el engrane junto a la API key."
+          } >> "$GITHUB_STEP_SUMMARY"

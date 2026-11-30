@@ -57,10 +57,18 @@ const MENSAJES: Record<
 
 export function PermisoCamara({
   estado,
+  diagnostico,
   alReintentar,
+  alElegirArchivo,
 }: {
   estado: EstadoCamara;
+  /** Lo que dijo el navegador, textual. Sin consola en el telefono, esto es
+      la diferencia entre «no abre» y saber por que no abre. */
+  diagnostico?: string | null;
   alReintentar: () => void;
+  /** Elegir una foto no necesita camara: es la salida cuando el navegador
+      no la entrega, que en iOS pasa siempre que no haya HTTPS. */
+  alElegirArchivo?: (archivo: File | undefined) => void;
 }) {
   const { titulo, texto, accion, alerta } = MENSAJES[estado];
 
@@ -76,6 +84,23 @@ export function PermisoCamara({
 
       <div className={estilos.pie}>
         {accion ? <Button onClick={alReintentar}>{accion}</Button> : null}
+        {alElegirArchivo ? (
+          <label>
+            <Button color="blanco" type="button" onClick={(e) => e.currentTarget.parentElement?.querySelector("input")?.click()}>
+              Elegir una foto del carrete
+            </Button>
+            <input
+              type="file"
+              accept="image/*"
+              capture="environment"
+              hidden
+              onChange={(evento) => alElegirArchivo(evento.target.files?.[0])}
+            />
+          </label>
+        ) : null}
+        {diagnostico ? (
+          <p className={estilos.diagnostico}>{diagnostico}</p>
+        ) : null}
         <p className={estilos.alterna}>
           ¿Prefieres no usar la cámara? Pide al mesero el número de orden.
         </p>

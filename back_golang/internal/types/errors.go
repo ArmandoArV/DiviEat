@@ -37,3 +37,23 @@ func (e *TestModeError) Error() string {
 		e.Amount, e.Ceiling,
 	)
 }
+
+// ErrOCRNotConfigured means OCR_SERVICE_URL is empty.
+var ErrOCRNotConfigured = errors.New("OCR_SERVICE_URL is empty; the ticket reader is not reachable")
+
+// OCRError wraps anything the OCR service answered that we cannot use.
+type OCRError struct {
+	Message string
+	Status  int
+	Body    string
+}
+
+func (e *OCRError) Error() string { return e.Message }
+
+// UnreadableTicketError is an expected outcome, not a fault: the photo did
+// not read. It has to reach the diner as "take it again", never as an error.
+type UnreadableTicketError struct {
+	Reason string
+}
+
+func (e *UnreadableTicketError) Error() string { return e.Reason }

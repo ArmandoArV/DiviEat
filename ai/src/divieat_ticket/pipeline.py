@@ -63,7 +63,14 @@ class PipelineExtraccionTicket:
         """Elige el primer motor disponible, por orden de fiabilidad medida."""
         disponibles = {"easyocr": MotorEasyOCR(), "tesseract": MotorTesseract()}
         motor = SelectorDeMotor([disponibles[n] for n in cls.MOTORES_EN_ORDEN]).elegir()
-        return cls(motor, CadenaDePreproceso.por_defecto(config))
+        # El preprocesamiento depende del motor, no del gusto: binarizar le
+        # quita informacion a un reconocedor entrenado con fotos.
+        cadena = (
+            CadenaDePreproceso.para_motor_fotografico(config)
+            if isinstance(motor, MotorEasyOCR)
+            else CadenaDePreproceso.por_defecto(config)
+        )
+        return cls(motor, cadena)
 
     @classmethod
     def experimental(

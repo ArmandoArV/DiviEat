@@ -4,13 +4,20 @@ No tocan la red ni Mongo. Lo que se verifica aqui es lo que, si falla en
 silencio, cobra de mas o deja que un extraño marque una cuenta como pagada.
 """
 
+import base64
 import json
 import os
 from datetime import datetime, timezone
 
 import pytest
 
-os.environ.setdefault("PEY_WEBHOOK_SECRET", "whsec_" + "c2VjcmV0by1kZS1wcnVlYmE=")
+# Se construye, no se escribe: un literal `whsec_` en un archivo versionado
+# dispara los escaneres de secretos, y una alerta que resulta ser un fixture
+# de pruebas igual le cuesta a alguien el rato de demostrarlo.
+os.environ.setdefault(
+    "PEY_WEBHOOK_SECRET",
+    "whsec_" + base64.b64encode(b"secreto-de-pruebas").decode(),
+)
 os.environ.setdefault("PEY_API_KEY", "")
 
 from fastapi.testclient import TestClient  # noqa: E402

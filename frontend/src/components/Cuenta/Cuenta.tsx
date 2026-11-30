@@ -1,5 +1,6 @@
 import { Avatar } from "@/components/Avatar/Avatar";
 import { Badge } from "@/components/Badge/Badge";
+import Link from "next/link";
 import { Button } from "@/components/Button/Button";
 import { ItemRow, Palomita, type EstadoRenglon } from "@/components/ItemRow/ItemRow";
 import { Pantalla, TituloPantalla } from "@/components/Pantalla/Pantalla";
@@ -70,7 +71,11 @@ export function Cuenta({ orden }: { orden: Orden }) {
           <Badge color="exito">En vivo</Badge>
         </>
       }
-      barraInferior={<Button>Elegir lo mío</Button>}
+      barraInferior={
+        <Link href={`/orden/${orden.numero}/pago`}>
+          <Button>Elegir lo mío</Button>
+        </Link>
+      }
     >
       <section className={estilos.resumen}>
         <p className={estilos.cifra}>

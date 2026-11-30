@@ -21,6 +21,7 @@ from enum import Enum
 from typing import Sequence
 
 from divieat_ticket.dominio import Dinero, Producto, TicketExtraido
+from divieat_ticket.letras import LectorDeTotalEnLetras
 from divieat_ticket.ocr import LineaOCR, ResultadoOCR
 from divieat_ticket.perfiles import BloqueDeProductos, DetectorDePerfil, PerfilDeTicket
 
@@ -198,7 +199,26 @@ class ExtractorDeProductos:
     )
     _UNITARIO = re.compile(r"[@xX]\s*\$?\s*(?P<valor>[\d.,]+)")
 
+    #: El OCR parte los importes de formas que el regex no perdona, y el
+    #: renglon entero se pierde: `$600 ,00` mete un espacio antes del
+    #: separador y `850,.00` duplica el separador. Medido en un ticket de
+    #: SOFT RESTAURANT, eso solo tiraba 5 de 9 productos. Se repara el texto
+    #: antes de interpretarlo; cuanto vale el importe lo sigue decidiendo
+    #: `Dinero.desde_texto`, que ya resuelve si el separador es decimal.
+    _RUIDO_EN_IMPORTE = (
+        (re.compile(r"(\d)\s*[.,]\s*[.,]\s*(\d{2})(?!\d)"), r"\1.\2"),   # 50.,00
+        (re.compile(r"(\d)\s+([.,])\s*(\d{2})(?!\d)"), r"\1\2\3"),       # 600 ,00
+        (re.compile(r"(\d)([.,])\s+(\d{2})(?!\d)"), r"\1\2\3"),           # 865. 00
+    )
+
+    @classmethod
+    def limpiar_importe(cls, texto: str) -> str:
+        for patron, reemplazo in cls._RUIDO_EN_IMPORTE:
+            texto = patron.sub(reemplazo, texto)
+        return texto
+
     def extraer(self, texto: str, confianza: float, indice: int) -> Producto | None:
+        texto = self.limpiar_importe(texto)
         coincidencia = self._PRODUCTO.match(texto)
         if coincidencia is None:
             return None
@@ -294,6 +314,7 @@ class AnalizadorDeTicket:
         self.extractor = extractor or ExtractorDeProductos()
         self.detector = detector or DetectorDePerfil()
         self.corrector = CorrectorDeImportes()
+        self.letras = LectorDeTotalEnLetras()
         self.metadatos = LectorDeMetadatos()
         self.ultimo_perfil: PerfilDeTicket | None = None
         self.ultimo_puntaje: float = 0.0
@@ -301,7 +322,13 @@ class AnalizadorDeTicket:
 
     # ------------------------------------------------------------------ pasos
     def clasificar(self, resultado: ResultadoOCR) -> list[LineaClasificada]:
-        normalizadas = [self.normalizador.normalizar(l.texto) for l in resultado]
+        # La reparacion de importes partidos va aqui, no en el extractor:
+        # el clasificador decide antes si un renglon es producto, y con
+        # «$600 ,00» sin reparar lo descartaba de entrada.
+        normalizadas = [
+            ExtractorDeProductos.limpiar_importe(self.normalizador.normalizar(l.texto))
+            for l in resultado
+        ]
         self.ultimo_perfil, self.ultimo_puntaje = self.detector.detectar(normalizadas)
         self.ultimo_bloque = self.ultimo_perfil.localizar_productos(normalizadas)
 
@@ -356,9 +383,31 @@ class AnalizadorDeTicket:
 
         # El papel se verifica a si mismo: subtotal + IVA fija el total, y el
         # total fija los importes. Se aplica al final, con el ticket completo.
+        self._cotejar_con_las_letras(ticket, clasificadas)
         self.corrector.corregir_total(ticket)
         self.corrector.corregir(ticket)
         return ticket
+
+    def _cotejar_con_las_letras(self, ticket, clasificadas) -> None:
+        """El renglon «SON:...» es un segundo testimonio del total.
+
+        Cuando los digitos y las letras discrepan, mandan las letras. El OCR
+        infla un importe agregandole un digito —el `$` que lee como 8, 5 o
+        4— pero para convertir «SEISCIENTOS TREINTA Y OCHO» en nueve mil
+        tendria que reescribir la frase.
+
+        Importa porque sin esto el cuadre se puede defender a si mismo: en un
+        ticket real los renglones y el total quedaron inflados de forma
+        consistente, la suma coincidio, y la verificacion dio verde sobre
+        datos del todo equivocados.
+        """
+        for linea in clasificadas:
+            en_letras = self.letras.leer(linea.texto_normalizado)
+            if en_letras is None or en_letras.centavos <= 0:
+                continue
+            if ticket.total_impreso is None or ticket.total_impreso != en_letras:
+                ticket.total_impreso = en_letras
+            return
 
     # ------------------------------------------------------------- auxiliares
     def _leer_subtotal_e_iva(self, ticket: TicketExtraido, texto: str) -> None:
@@ -413,7 +462,11 @@ class CorrectorDeImportes:
         opciones = [importe]
         entero, centavos = divmod(abs(importe.centavos), 100)
         texto = str(entero)
-        if len(texto) > 1 and texto[0] in "58":
+        # Que digito le sale al OCR en lugar del `$` depende de la tipografia:
+        # medido sobre los tickets reales aparecen 8 (lo mas comun), 5 y 4.
+        # Ampliar el conjunto es seguro porque `_buscar_combinacion` exige
+        # solucion unica: si dos lecturas distintas cuadran, no corrige nada.
+        if len(texto) > 1 and texto[0] in "458":
             recortado = texto[1:].lstrip("0") or "0"
             alternativa = Dinero(int(recortado) * 100 + centavos)
             if alternativa.centavos > 0 and alternativa != importe:
@@ -454,9 +507,22 @@ class CorrectorDeImportes:
         if len(ticket.productos) > self.maximo_productos:
             return 0
 
-        eleccion = self._buscar_combinacion(ticket.productos, objetivo)
-        if eleccion is None:
+        # El total se imprime con el mismo `$` que el OCR confunde, asi que es
+        # tan sospechoso como cualquier renglon. Se prueban sus lecturas
+        # alternativas y se exige que **una sola** produzca una combinacion:
+        # si dos objetivos distintos cuadran, no hay forma de saber cual leyo
+        # mal el papel y corregir seria inventar.
+        soluciones = []
+        for candidato_total in self.candidatos(objetivo):
+            combinacion = self._buscar_combinacion(ticket.productos, candidato_total)
+            if combinacion is not None:
+                soluciones.append((candidato_total, combinacion))
+        if len(soluciones) != 1:
             return 0
+
+        objetivo_elegido, eleccion = soluciones[0]
+        if objetivo_elegido != objetivo and ticket.total_impreso is not None:
+            ticket.total_impreso = objetivo_elegido
 
         cambiados = 0
         for producto, importe in zip(ticket.productos, eleccion):

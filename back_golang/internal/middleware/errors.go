@@ -18,6 +18,8 @@ func ErrorHandler(c fiber.Ctx, err error) error {
 
 	var peyErr *types.PeyError
 	var testErr *types.TestModeError
+	var ocrErr *types.OCRError
+	var unreadable *types.UnreadableTicketError
 
 	switch {
 	case errors.Is(err, types.ErrPeyNotConfigured):
@@ -31,6 +33,18 @@ func ErrorHandler(c fiber.Ctx, err error) error {
 
 	case errors.As(err, &testErr):
 		status, message = http.StatusUnprocessableEntity, testErr.Error()
+
+	case errors.Is(err, types.ErrOCRNotConfigured):
+		status, message = http.StatusServiceUnavailable, err.Error()
+
+	// Not a fault: the paper would not read. The diner gets told to retake
+	// the photo, which is a different thing from the server breaking.
+	case errors.As(err, &unreadable):
+		status, message = http.StatusUnprocessableEntity, unreadable.Error()
+
+	case errors.As(err, &ocrErr):
+		slog.Error("ocr call failed", "status", ocrErr.Status, "body", ocrErr.Body)
+		status, message = http.StatusBadGateway, ocrErr.Message
 
 	case errors.As(err, &peyErr):
 		// Pey's body goes to the log, never to the response: it can name the

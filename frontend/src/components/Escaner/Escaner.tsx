@@ -3,7 +3,9 @@
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/Button/Button";
+import { leerTicket, ErrorDeApi } from "@/dominio/api";
 import { ordenDelQR } from "@/dominio/qr";
+import { guardarLectura } from "@/dominio/ticket";
 import { useCamara } from "@/hooks/useCamara";
 import { useLectorQR } from "@/hooks/useLectorQR";
 import { PermisoCamara } from "@/components/PermisoCamara/PermisoCamara";
@@ -13,16 +15,49 @@ type Modo = "qr" | "ticket";
 
 export function Escaner({ modoInicial = "qr" }: { modoInicial?: Modo }) {
   const router = useRouter();
-  const { videoRef, estado, pedir, detener, tieneLinterna, linterna, alternarLinterna } =
-    useCamara();
+  const {
+    stream,
+    estado,
+    diagnostico,
+    pedir,
+    detener,
+    tieneLinterna,
+    linterna,
+    alternarLinterna,
+  } = useCamara();
+  const videoRef = useRef<HTMLVideoElement>(null);
   const [modo, setModo] = useState<Modo>(modoInicial);
   const [aviso, setAviso] = useState<string | null>(null);
-  const [foto, setFoto] = useState<string | null>(null);
+  const [foto, setFoto] = useState<{ url: string; blob: Blob } | null>(null);
+  const [leyendo, setLeyendo] = useState(false);
   const reintento = useRef<number | undefined>(undefined);
 
+  // La vista previa usa un object URL; soltarlo evita que la foto siga en
+  // memoria despues de descartarla, que es lo que promete la pantalla.
+  function descartarFoto() {
+    setFoto((previa) => {
+      if (previa) URL.revokeObjectURL(previa.url);
+      return null;
+    });
+  }
+
+  // Engancha el stream cuando el <video> ya existe. Hacerlo al obtenerlo
+  // fallaba en silencio: mientras el permiso no estuviera dado, la pantalla
+  // mostraba otra cosa y el elemento no estaba montado.
   useEffect(() => {
-    pedir();
-  }, [pedir]);
+    const video = videoRef.current;
+    if (!video || !stream) return;
+    video.srcObject = stream;
+    // iOS puede rechazar el play() y hay que enterarse: un video negro sin
+    // error es lo que hace que esto parezca «no abre la cámara».
+    video.play().catch((fallo) => {
+      console.error("el video no arrancó", fallo);
+      setAviso("Toca la pantalla para activar la cámara.");
+    });
+    return () => {
+      video.srcObject = null;
+    };
+  }, [stream]);
 
   useEffect(() => () => window.clearTimeout(reintento.current), []);
 
@@ -51,11 +86,52 @@ export function Escaner({ modoInicial = "qr" }: { modoInicial?: Modo }) {
     lienzo.width = video.videoWidth;
     lienzo.height = video.videoHeight;
     lienzo.getContext("2d")?.drawImage(video, 0, 0);
-    setFoto(lienzo.toDataURL("image/jpeg", 0.92));
+    // Blob y no dataURL: lo que sube es el archivo, y un base64 lo infla un
+    // tercio justo cuando se manda por la red del restaurante.
+    lienzo.toBlob(
+      (blob) => blob && setFoto({ url: URL.createObjectURL(blob), blob }),
+      "image/jpeg",
+      0.92,
+    );
   }
 
-  if (estado !== "lista") {
-    return <PermisoCamara estado={estado} alReintentar={pedir} />;
+  function usarArchivo(archivo: File | undefined) {
+    if (!archivo) return;
+    detener();
+    setFoto({ url: URL.createObjectURL(archivo), blob: archivo });
+  }
+
+  async function leer() {
+    if (!foto) return;
+    setLeyendo(true);
+    setAviso(null);
+    try {
+      guardarLectura(await leerTicket(foto.blob));
+      descartarFoto();
+      router.push("/ticket/revisar");
+    } catch (fallo) {
+      console.error("lectura fallida", fallo);
+      setAviso(
+        fallo instanceof ErrorDeApi
+          ? fallo.paraLaPersona
+          : "No pudimos leer el ticket. Inténtalo de nuevo.",
+      );
+      setLeyendo(false);
+    }
+  }
+
+  // La foto de archivo no necesita camara, asi que la pantalla de permiso no
+  // debe bloquear el camino: en un iPhone sin contexto seguro, elegir la foto
+  // sigue siendo una salida valida.
+  if (estado !== "lista" && !foto) {
+    return (
+      <PermisoCamara
+        estado={estado}
+        diagnostico={diagnostico}
+        alReintentar={pedir}
+        alElegirArchivo={usarArchivo}
+      />
+    );
   }
 
   if (foto) {
@@ -63,16 +139,24 @@ export function Escaner({ modoInicial = "qr" }: { modoInicial?: Modo }) {
       <div className={estilos.escaner}>
         <div className={estilos.previa}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img className={estilos.previaImagen} src={foto} alt="Foto de tu ticket" />
+          <img className={estilos.previaImagen} src={foto.url} alt="Foto de tu ticket" />
           <div className={estilos.previaPie}>
-            <Button disabled>Leer este ticket</Button>
-            <Button color="blanco" onClick={() => setFoto(null)}>
+            <Button onClick={leer} disabled={leyendo}>
+              {leyendo ? "Leyendo tu ticket…" : "Leer este ticket"}
+            </Button>
+            <Button color="blanco" onClick={descartarFoto} disabled={leyendo}>
               Repetir la foto
             </Button>
-            <p className={estilos.previaNota}>
-              La foto ya se toma bien. Falta conectar la lectura del ticket con
-              el módulo de OCR; mientras tanto el camino principal es el QR.
-            </p>
+            {aviso ? (
+              <p className={estilos.aviso} role="alert">
+                {aviso}
+              </p>
+            ) : (
+              <p className={estilos.previaNota}>
+                Revisa que se lea el total antes de continuar. La imagen se
+                procesa y se descarta.
+              </p>
+            )}
           </div>
         </div>
       </div>
@@ -83,7 +167,14 @@ export function Escaner({ modoInicial = "qr" }: { modoInicial?: Modo }) {
 
   return (
     <div className={estilos.escaner}>
-      <video ref={videoRef} className={estilos.video} playsInline muted />
+      <video
+        ref={videoRef}
+        className={estilos.video}
+        playsInline
+        muted
+        autoPlay
+        onClick={() => videoRef.current?.play().catch(() => {})}
+      />
       <div className={estilos.velo} />
 
       <div className={estilos.capa}>
@@ -172,7 +263,19 @@ export function Escaner({ modoInicial = "qr" }: { modoInicial?: Modo }) {
             </button>
           ) : (
             <div className={estilos.controles}>
-              <span className={estilos.iconoBtn} aria-hidden="true" />
+              {/* Un input de archivo abre la camara nativa del telefono y no
+                  necesita getUserMedia: es la salida cuando el navegador no
+                  entrega la camara, que en iOS pasa sin HTTPS. */}
+              <label className={estilos.iconoBtn} aria-label="Elegir una foto">
+                <Galeria />
+                <input
+                  type="file"
+                  accept="image/*"
+                  capture="environment"
+                  hidden
+                  onChange={(evento) => usarArchivo(evento.target.files?.[0])}
+                />
+              </label>
               <button
                 type="button"
                 className={estilos.disparador}
@@ -198,6 +301,18 @@ function Equis() {
         strokeWidth="2.4"
         strokeLinecap="round"
       />
+    </svg>
+  );
+}
+
+function Galeria() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">
+      <rect x="1" y="3" width="16" height="12" rx="2" fill="none"
+        stroke="currentColor" strokeWidth="1.8" />
+      <circle cx="6" cy="7" r="1.4" fill="currentColor" />
+      <path d="M2 13l4-4 3 3 3-3 4 4" fill="none" stroke="currentColor"
+        strokeWidth="1.8" strokeLinejoin="round" />
     </svg>
   );
 }

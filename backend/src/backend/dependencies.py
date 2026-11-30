@@ -12,6 +12,7 @@ from fastapi import Depends
 from backend.classes.pey_client import ClientePey
 from backend.config import Ajustes, obtener_ajustes
 from backend.controllers.codi import ControladorCoDi
+from backend.controllers.ocr import ControladorOCR
 from backend.middleware.webhook_signature import VerificadorDeWebhook
 from backend.repositories.charges import RepositorioDeCobros
 from database import db
@@ -39,3 +40,13 @@ def obtener_verificador() -> VerificadorDeWebhook:
 
 ControladorCoDiDep = Annotated[ControladorCoDi, Depends(obtener_controlador_codi)]
 VerificadorDep = Annotated[VerificadorDeWebhook, Depends(obtener_verificador)]
+
+
+@lru_cache
+def obtener_controlador_ocr() -> ControladorOCR:
+    """Uno solo para todo el proceso: el motor de OCR carga sus modelos una
+    vez y reusarlo es la diferencia entre segundos y decenas de segundos."""
+    return ControladorOCR()
+
+
+ControladorOCRDep = Annotated[ControladorOCR, Depends(obtener_controlador_ocr)]
