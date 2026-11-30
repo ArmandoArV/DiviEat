@@ -1,9 +1,14 @@
 # syntax=docker/dockerfile:1
+#
+# Sin montajes de cache a proposito: el builder de ACR Tasks no es
+# BuildKit, y `RUN --mount=type=cache` lo revienta con un error que
+# no menciona a ACR. La cache de capas entre construcciones sigue
+# funcionando; lo que se pierde es compartir el cache de paquetes.
 
 FROM node:24-alpine AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
-RUN --mount=type=cache,target=/root/.npm npm ci
+RUN npm ci
 
 FROM node:24-alpine AS build
 WORKDIR /app

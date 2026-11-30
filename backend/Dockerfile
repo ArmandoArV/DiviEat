@@ -1,5 +1,10 @@
 # syntax=docker/dockerfile:1
 #
+# Sin montajes de cache a proposito: el builder de ACR Tasks no es
+# BuildKit, y `RUN --mount=type=cache` lo revienta con un error que
+# no menciona a ACR. La cache de capas entre construcciones sigue
+# funcionando; lo que se pierde es compartir el cache de paquetes.
+#
 # Servicio de lectura de tickets. Se construye desde la RAIZ del repo, porque
 # necesita `backend/` y `ai/`: el paquete de vision vive en el segundo y este
 # servicio solo lo expone por HTTP.
@@ -20,7 +25,7 @@ COPY ai/src ./ai/src
 COPY backend/pyproject.toml backend/uv.lock ./backend/
 
 WORKDIR /app/backend
-RUN --mount=type=cache,target=/root/.cache/uv uv sync --frozen --no-dev
+RUN uv sync --frozen --no-dev
 
 COPY backend/app.py backend/database.py ./
 COPY backend/src ./src
