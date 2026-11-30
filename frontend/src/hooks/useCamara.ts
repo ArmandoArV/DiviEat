@@ -27,6 +27,9 @@ export function useCamara() {
   const [stream, setStream] = useState<MediaStream | null>(null);
   const [estado, setEstado] = useState<EstadoCamara>("inactiva");
   const [tieneLinterna, setTieneLinterna] = useState(false);
+  // Lo que el navegador dijo de verdad. En un telefono no hay consola que
+  // abrir, asi que el diagnostico tiene que poder salir en pantalla.
+  const [diagnostico, setDiagnostico] = useState<string | null>(null);
   const [linterna, setLinterna] = useState(false);
 
   const detener = useCallback(() => {
@@ -40,10 +43,12 @@ export function useCamara() {
     if (typeof window === "undefined") return;
     if (!window.isSecureContext) {
       setEstado("insegura");
+      setDiagnostico(`contexto inseguro · ${window.location.protocol}//${window.location.host}`);
       return;
     }
     if (!navigator.mediaDevices?.getUserMedia) {
       setEstado("sin-camara");
+      setDiagnostico("este navegador no expone navigator.mediaDevices.getUserMedia");
       return;
     }
 
@@ -64,6 +69,8 @@ export function useCamara() {
       setEstado("lista");
     } catch (error) {
       const nombre = error instanceof DOMException ? error.name : "";
+      const detalle = error instanceof Error ? error.message : String(error);
+      setDiagnostico(`${nombre || "error"}: ${detalle}`);
       if (nombre === "NotAllowedError" || nombre === "SecurityError") setEstado("denegada");
       else if (nombre === "NotFoundError" || nombre === "OverconstrainedError") setEstado("sin-camara");
       else setEstado("error");
@@ -87,5 +94,14 @@ export function useCamara() {
   // Soltar la camara al salir: dejarla viva mantiene el indicador encendido.
   useEffect(() => detener, [detener]);
 
-  return { stream, estado, pedir, detener, tieneLinterna, linterna, alternarLinterna };
+  return {
+    stream,
+    estado,
+    diagnostico,
+    pedir,
+    detener,
+    tieneLinterna,
+    linterna,
+    alternarLinterna,
+  };
 }

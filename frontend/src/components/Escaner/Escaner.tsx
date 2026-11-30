@@ -15,8 +15,16 @@ type Modo = "qr" | "ticket";
 
 export function Escaner({ modoInicial = "qr" }: { modoInicial?: Modo }) {
   const router = useRouter();
-  const { stream, estado, pedir, detener, tieneLinterna, linterna, alternarLinterna } =
-    useCamara();
+  const {
+    stream,
+    estado,
+    diagnostico,
+    pedir,
+    detener,
+    tieneLinterna,
+    linterna,
+    alternarLinterna,
+  } = useCamara();
   const videoRef = useRef<HTMLVideoElement>(null);
   const [modo, setModo] = useState<Modo>(modoInicial);
   const [aviso, setAviso] = useState<string | null>(null);
@@ -117,7 +125,12 @@ export function Escaner({ modoInicial = "qr" }: { modoInicial?: Modo }) {
   // sigue siendo una salida valida.
   if (estado !== "lista" && !foto) {
     return (
-      <PermisoCamara estado={estado} alReintentar={pedir} alElegirArchivo={usarArchivo} />
+      <PermisoCamara
+        estado={estado}
+        diagnostico={diagnostico}
+        alReintentar={pedir}
+        alElegirArchivo={usarArchivo}
+      />
     );
   }
 
