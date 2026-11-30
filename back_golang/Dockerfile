@@ -1,4 +1,9 @@
 # syntax=docker/dockerfile:1
+#
+# Sin montajes de cache a proposito: el builder de ACR Tasks no es
+# BuildKit, y `RUN --mount=type=cache` lo revienta con un error que
+# no menciona a ACR. La cache de capas entre construcciones sigue
+# funcionando; lo que se pierde es compartir el cache de paquetes.
 
 # --- build ---------------------------------------------------------------
 FROM golang:1.27-alpine AS build
@@ -8,16 +13,14 @@ WORKDIR /src
 # Dependencies first: this layer only changes when go.mod/go.sum do, so
 # editing source does not re-download the module graph.
 COPY go.mod go.sum ./
-RUN --mount=type=cache,target=/go/pkg/mod go mod download
+RUN go mod download
 
 COPY . .
 
 # CGO off gives a static binary, which is what lets the final stage be
 # `scratch`. -trimpath keeps build paths out of the binary; -s -w drop the
 # symbol table and DWARF, which this does not need in production.
-RUN --mount=type=cache,target=/go/pkg/mod \
-    --mount=type=cache,target=/root/.cache/go-build \
-    CGO_ENABLED=0 GOOS=linux go build \
+RUN CGO_ENABLED=0 GOOS=linux go build \
       -trimpath -ldflags="-s -w" -o /out/api .
 
 # --- run -----------------------------------------------------------------

@@ -41,19 +41,40 @@ else
 fi
 
 # --- federacion -----------------------------------------------------------
-# El sujeto tiene que coincidir con como corre el workflow. Con
-# `environment: azure-dev` en el job, GitHub emite este y no el de la rama.
-SUJETO="repo:${REPO}:environment:${ENTORNO}"
-if ! az ad app federated-credential list --id "$ID_APP" \
-      --query "[?subject=='${SUJETO}']" -o tsv | grep -q .; then
-  echo "==> federando $SUJETO"
+# El sujeto tiene que coincidir, caracter por caracter, con el que GitHub
+# presenta. Con `environment: azure-dev` en el job emite el del environment y
+# no el de la rama.
+#
+# Y lo puede emitir de dos formas: con los nombres, o con los identificadores
+# inmutables (`usuario@123/repo@456`), que sobreviven a renombrar el repo.
+# Cual de las dos use no es evidente desde aqui, y si no empata el error dice
+# «No matching federated identity record» sin aclarar cual esperaba. Se
+# registran ambas: sobra una y cuesta nada.
+OWNER="${REPO%%/*}"
+NOMBRE_REPO="${REPO##*/}"
+ID_OWNER=$(gh api "users/${OWNER}" --jq .id 2>/dev/null || echo "")
+ID_REPO=$(gh api "repos/${REPO}" --jq .id 2>/dev/null || echo "")
+
+SUJETOS=("repo:${REPO}:environment:${ENTORNO}")
+if [ -n "$ID_OWNER" ] && [ -n "$ID_REPO" ]; then
+  SUJETOS+=("repo:${OWNER}@${ID_OWNER}/${NOMBRE_REPO}@${ID_REPO}:environment:${ENTORNO}")
+fi
+
+indice=0
+for sujeto in "${SUJETOS[@]}"; do
+  indice=$((indice + 1))
+  if az ad app federated-credential list --id "$ID_APP" \
+       --query "[?subject=='${sujeto}']" -o tsv | grep -q .; then
+    continue
+  fi
+  echo "==> federando $sujeto"
   az ad app federated-credential create --id "$ID_APP" --parameters "{
-    \"name\": \"gh-${ENTORNO}\",
+    \"name\": \"gh-${ENTORNO}-${indice}\",
     \"issuer\": \"https://token.actions.githubusercontent.com\",
-    \"subject\": \"${SUJETO}\",
+    \"subject\": \"${sujeto}\",
     \"audiences\": [\"api://AzureADTokenExchange\"]
   }" > /dev/null
-fi
+done
 
 # --- permisos -------------------------------------------------------------
 # Contributor sobre la suscripcion, no sobre un grupo: la plantilla crea el
