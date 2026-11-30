@@ -11,4 +11,4 @@ modelos/
 datos/
 
 # Node modules
-node_modules/
+node_modules/*.egg-info/
