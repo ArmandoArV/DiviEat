@@ -110,19 +110,27 @@ is published.
 ### Once
 
 ```bash
-./infra/configurar-github.sh          # federated identity, roles, repo vars
-gh secret set PEY_API_KEY
-gh secret set PEY_WEBHOOK_SECRET
-gh secret set MONGODB_URI
+./infra/configurar-github.sh
 ```
 
-It federates GitHub to Azure over OIDC rather than storing a service
-principal secret: the workflow proves who it is on every run, so there is no
-credential to rotate or to leak into a log. It needs Contributor at the
-subscription, because the template creates the resource group itself.
+It creates the `azure-dev` environment, federates GitHub to Azure over OIDC,
+grants the role, and writes every variable and secret **onto the environment**
+rather than the repository. That scoping is what lets a deploy require an
+approval before it can touch those values, and what lets a production
+environment later hold its own without disturbing these.
 
-Then create the `azure-dev` environment under Settings → Environments. That is
-what lets you require an approval before anything deploys.
+OIDC rather than a stored service principal secret: the workflow proves who it
+is on every run, so there is nothing to rotate or to leak into a log. The
+federated subject is `repo:OWNER/REPO:environment:azure-dev`, which is the
+token GitHub issues precisely because the job declares that environment —
+change the environment name in one place and it must change in both.
+
+It needs Contributor at the subscription, because the template creates the
+resource group itself.
+
+The three Pey/Mongo secrets are read from your shell environment if already
+set, and prompted for without echo otherwise. They are never passed as
+arguments, which would leave them in shell history and in the process list.
 
 ### Every release
 
