@@ -1,0 +1,16 @@
+# El contexto es la raiz del repo porque el servicio de OCR necesita ai/ y
+# backend/. Lo demas sobra y solo hace lento el envio del contexto.
+.git
+.github
+frontend
+back_golang
+ai/.venv
+ai/datos
+ai/modelos
+ai/figuras
+backend/.venv
+backend/.env
+backend/.env.*
+**/__pycache__
+**/*.py[cod]
+.playwright-mcp

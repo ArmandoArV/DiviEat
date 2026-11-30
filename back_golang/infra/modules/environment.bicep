@@ -39,3 +39,7 @@ resource environment 'Microsoft.App/managedEnvironments@2024-03-01' = {
 
 output id string = environment.id
 output name string = environment.name
+
+// Needed to address one app from another inside the environment:
+// `<app>.internal.<defaultDomain>` never leaves the private network.
+output defaultDomain string = environment.properties.defaultDomain

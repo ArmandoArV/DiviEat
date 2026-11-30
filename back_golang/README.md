@@ -103,37 +103,55 @@ $0.01 until the demo is ready to move actual money.
 
 ## Deploying to Azure
 
-Container Apps, described in Bicep under `infra/`.
+Three container apps — web, API and ticket reader — described in Bicep under
+`infra/` and shipped by `.github/workflows/release.yml` when a GitHub release
+is published.
+
+### Once
 
 ```bash
-export SUBSCRIPTION='<id or name>'
-export PEY_API_KEY='...' PEY_WEBHOOK_SECRET='...' MONGODB_URI='...'
-./infra/deploy.sh
+./infra/configurar-github.sh          # federated identity, roles, repo vars
+gh secret set PEY_API_KEY
+gh secret set PEY_WEBHOOK_SECRET
+gh secret set MONGODB_URI
 ```
 
-Two passes on purpose: the registry has to exist before there is anywhere to
-push, and the image has to exist before the app can run it. The script builds
-inside ACR, so no Docker daemon is needed and the image comes out linux/amd64
-whatever the laptop is. It prints the webhook URL to register in the portal.
+It federates GitHub to Azure over OIDC rather than storing a service
+principal secret: the workflow proves who it is on every run, so there is no
+credential to rotate or to leak into a log. It needs Contributor at the
+subscription, because the template creates the resource group itself.
 
-### What it costs
+Then create the `azure-dev` environment under Settings → Environments. That is
+what lets you require an approval before anything deploys.
 
-Sized so that idling is close to free:
+### Every release
 
-| | |
-|---|---|
-| Container App | `minReplicas: 0` — **no charge while idle**, 0.25 vCPU / 0.5 Gi when awake |
-| Container Apps environment | no charge on the consumption plan |
-| Log Analytics | capped at 1 GB/day, 30-day retention |
-| Container Registry | Basic, **the only thing that bills continuously** (a few dollars a month) |
-| Database | off by default — a free Atlas M0 cluster costs nothing |
+Publish a release, or run the workflow by hand. Images are built **inside
+ACR**, not on the runner: the reader pulls in PyTorch and runs to several
+gigabytes, so pushing it up from GitHub would be the slow part. The three
+build in parallel, and the run ends by probing the deployment and printing the
+URLs — including the webhook URL to paste into the Pey portal.
 
-`deployDatabase=true` swaps in Cosmos DB serverless instead, which bills per
-request rather than per hour.
+### Sizing
 
-**Raise `minReplicas` to 1 before a live demo.** Scaling to zero is what makes
-idling free, and the price is a cold start on the first request after a quiet
-spell — which, in front of judges, reads as the app being broken.
+Sized to be testable rather than cheap:
+
+| | | |
+|---|---|---|
+| Ticket reader | 2 vCPU / 4 Gi | internal only, no public ingress |
+| API | 0.5 vCPU / 1 Gi | public — Pey posts the webhook here |
+| Web | 0.5 vCPU / 1 Gi | public, proxies `/api` itself |
+
+The reader gets the memory because PyTorch and a recognition model do not fit
+in less; starve it and it is killed before it can answer once.
+
+Everything keeps **one replica warm**. A cold start on a multi-gigabyte image
+is the difference between a demo that works and one that looks broken — but it
+also bills continuously. Run the workflow with `minReplicas: 0` when nobody is
+testing.
+
+Only the web app and the API are reachable from the internet. The reader holds
+no secrets and takes no payments, and nothing outside needs to reach it.
 
 ## Endpoints
 
