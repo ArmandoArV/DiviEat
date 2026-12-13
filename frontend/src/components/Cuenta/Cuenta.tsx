@@ -1,67 +1,47 @@
+"use client";
+
+import Link from "next/link";
+import { useState } from "react";
 import { Avatar } from "@/components/Avatar/Avatar";
 import { Badge } from "@/components/Badge/Badge";
-import Link from "next/link";
 import { Button } from "@/components/Button/Button";
-import { ItemRow, Palomita, type EstadoRenglon } from "@/components/ItemRow/ItemRow";
 import { Pantalla, TituloPantalla } from "@/components/Pantalla/Pantalla";
+import { reclamar } from "@/dominio/api";
 import { pesos } from "@/dominio/dinero";
-import {
-  cobrado,
-  colorPorEstado,
-  porCobrar,
-  YO,
-  type Orden,
-  type Producto,
-} from "@/dominio/orden";
+import { colorPorEstado, loTuyo, type Producto } from "@/dominio/orden";
+import { useComensal, useOrden } from "@/dominio/useOrden";
 import estilos from "./Cuenta.module.css";
 
-/**
- * Un producto hereda el estado de quien lo pidio: pagado solo cuando todos sus
- * dueños pagaron, apartado mientras alguien esta en el cobro. Sin dueños, sigue
- * disponible para que alguien lo reclame.
- */
-function estadoDe(producto: Producto, orden: Orden): EstadoRenglon {
-  if (producto.de.length === 0) return "disponible";
-  const suyos = orden.comensales.filter((c) => producto.de.includes(c.id));
-  if (suyos.every((c) => c.estado === "pagado")) return "pagado";
-  if (suyos.some((c) => c.estado === "pagando")) return "apartado";
-  return "disponible";
-}
+export function Cuenta({ numero }: { numero: string }) {
+  const { orden, cargando, setOrden } = useOrden(numero);
+  const yo = useComensal(numero);
+  const [tocando, setTocando] = useState<string | null>(null);
 
-function metaDe(producto: Producto, orden: Orden, estado: EstadoRenglon): string {
-  const nombres = orden.comensales
-    .filter((c) => producto.de.includes(c.id))
-    .map((c) => (c.id === YO ? "tú" : c.nombre));
-  const piezas = producto.cantidad > 1 ? `${producto.cantidad} piezas` : null;
+  if (cargando || !orden) return null;
 
-  if (estado === "pagado") {
-    return [`Pagó ${nombres.join(" y ")}`, piezas].filter(Boolean).join(" · ");
+  const avance = Math.round((orden.cobrado / orden.total) * 100);
+  const mio = yo ? loTuyo(orden, yo) : 0;
+
+  async function alternar(producto: Producto) {
+    if (!yo || !orden) return;
+    const loTengo = producto.de.includes(yo);
+    setTocando(producto.id);
+    try {
+      // La respuesta trae la mesa completa, así que lo que entra en pantalla
+      // es lo que quedó en el servidor y no una suposición del cliente.
+      setOrden(await reclamar(orden.numero, producto.id, yo, loTengo));
+    } catch (fallo) {
+      console.error("no se pudo reclamar", fallo);
+    } finally {
+      setTocando(null);
+    }
   }
-  if (estado === "apartado") {
-    const pagando = orden.comensales.find(
-      (c) => producto.de.includes(c.id) && c.estado === "pagando",
-    );
-    const compartido = producto.compartido
-      ? ` · compartido entre ${producto.de.length}`
-      : "";
-    return `${pagando?.nombre} lo está pagando${compartido}`;
-  }
-  return [piezas, producto.compartido ? "Compartido" : null]
-    .filter(Boolean)
-    .join(" · ");
-}
 
-export function Cuenta({ orden }: { orden: Orden }) {
-  const yaCobrado = cobrado(orden);
-  const falta = porCobrar(orden);
-  const avance = Math.round((yaCobrado / orden.total) * 100);
-
-  const conEstado = orden.productos.map((producto) => ({
-    producto,
-    estado: estadoDe(producto, orden),
-  }));
-  const pagados = conEstado.filter((p) => p.estado === "pagado");
-  const pendientes = conEstado.filter((p) => p.estado !== "pagado");
+  const pagados = orden.productos.filter((p) =>
+    p.de.length > 0 &&
+    p.de.every((id) => orden.comensales.find((c) => c.id === id)?.estado === "pagado"),
+  );
+  const resto = orden.productos.filter((p) => !pagados.includes(p));
 
   return (
     <Pantalla
@@ -72,14 +52,18 @@ export function Cuenta({ orden }: { orden: Orden }) {
         </>
       }
       barraInferior={
-        <Link href={`/orden/${orden.numero}/pago`}>
-          <Button>Elegir lo mío</Button>
-        </Link>
+        mio > 0 ? (
+          <Link href={`/orden/${orden.numero}/pago`}>
+            <Button>Pagar lo mío · {pesos(mio)}</Button>
+          </Link>
+        ) : (
+          <Button disabled>Toca lo que consumiste</Button>
+        )
       }
     >
       <section className={estilos.resumen}>
         <p className={estilos.cifra}>
-          <span className={estilos.cobrado}>{pesos(yaCobrado)}</span>
+          <span className={estilos.cobrado}>{pesos(orden.cobrado)}</span>
           <span className={estilos.deTotal}>de {pesos(orden.total)}</span>
         </p>
         <div
@@ -92,28 +76,26 @@ export function Cuenta({ orden }: { orden: Orden }) {
         >
           <div className={estilos.avance} style={{ width: `${avance}%` }} />
         </div>
-        <p className={estilos.faltan}>Faltan {pesos(falta)} por cobrar</p>
+        <p className={estilos.faltan}>
+          Faltan {pesos(orden.porCobrar)} por cobrar
+          {orden.sinAsignar > 0
+            ? ` · ${pesos(orden.sinAsignar)} que nadie ha tomado`
+            : ""}
+        </p>
       </section>
 
       <section className={estilos.comensales}>
         {orden.comensales.map((comensal) => {
-          const eresTu = comensal.id === YO;
-          const comoVa = eresTu
-            ? "tú"
-            : { pagado: "pagó", pagando: "pagando", pendiente: "pendiente" }[
-                comensal.estado
-              ];
+          const eresTu = comensal.id === yo;
           return (
             <div key={comensal.id} className={estilos.comensal}>
               <Avatar
                 nombre={comensal.nombre}
                 medida={44}
-                color={colorPorEstado(comensal)}
+                color={colorPorEstado(comensal, yo)}
               />
-              <span
-                className={`${estilos.comoVa} ${eresTu ? estilos.tu : ""}`}
-              >
-                {comoVa}
+              <span className={`${estilos.comoVa} ${eresTu ? estilos.tu : ""}`}>
+                {eresTu ? "tú" : { pagado: "pagó", pagando: "pagando", pendiente: "pendiente" }[comensal.estado]}
               </span>
             </div>
           );
@@ -122,40 +104,108 @@ export function Cuenta({ orden }: { orden: Orden }) {
 
       {pagados.length > 0 && (
         <>
-          <h2 className={`${estilos.seccion} ${estilos.seccionPagado}`}>
-            Ya pagado
-          </h2>
+          <h2 className={`${estilos.seccion} ${estilos.seccionPagado}`}>Ya pagado</h2>
           <div className={estilos.lista}>
-            {pagados.map(({ producto, estado }) => (
-              <ItemRow
+            {pagados.map((producto) => (
+              <Renglon
                 key={producto.id}
-                nombre={producto.nombre}
-                meta={metaDe(producto, orden, estado)}
-                importe={producto.importe}
-                estado={estado}
-                marca={<Palomita />}
-                insignia={<Badge color="exito">Pagado</Badge>}
+                producto={producto}
+                orden={orden}
+                yo={yo}
+                pagado
               />
             ))}
           </div>
         </>
       )}
 
-      <h2 className={estilos.seccion}>Sin pagar</h2>
+      <h2 className={estilos.seccion}>
+        {yo ? "Toca lo que consumiste" : "Sin pagar"}
+      </h2>
       <div className={estilos.lista}>
-        {pendientes.map(({ producto, estado }) => (
-          <ItemRow
+        {resto.map((producto) => (
+          <Renglon
             key={producto.id}
-            nombre={producto.nombre}
-            meta={metaDe(producto, orden, estado)}
-            importe={producto.importe}
-            estado={estado}
-            insignia={
-              estado === "apartado" ? <Badge color="info">En curso</Badge> : undefined
-            }
+            producto={producto}
+            orden={orden}
+            yo={yo}
+            ocupado={tocando === producto.id}
+            alTocar={yo ? () => alternar(producto) : undefined}
           />
         ))}
       </div>
     </Pantalla>
   );
+}
+
+function Renglon({
+  producto,
+  orden,
+  yo,
+  ocupado,
+  pagado,
+  alTocar,
+}: {
+  producto: Producto;
+  orden: import("@/dominio/orden").Orden;
+  yo: string | null;
+  ocupado?: boolean;
+  pagado?: boolean;
+  alTocar?: () => void;
+}) {
+  const mio = yo !== null && producto.de.includes(yo);
+  // El copy cambia segun si estas dentro: «De tú» no es castellano, y en una
+  // mesa lo primero que busca cada quien es cual es lo suyo.
+  const otros = orden.comensales
+    .filter((c) => producto.de.includes(c.id) && c.id !== yo)
+    .map((c) => c.nombre);
+
+  let meta: string;
+  if (producto.de.length === 0) {
+    meta = producto.cantidad > 1
+      ? `${producto.cantidad} piezas · nadie lo ha tomado`
+      : "Nadie lo ha tomado";
+  } else if (!mio) {
+    meta = otros.length > 1
+      ? `Compartido entre ${otros.join(", ")}`
+      : `De ${otros[0]}`;
+  } else if (otros.length === 0) {
+    meta = "Lo tomaste tú";
+  } else {
+    meta = `Lo compartes con ${listar(otros)}`;
+  }
+
+  const contenido = (
+    <>
+      <span className={estilos.cantidadCaja}>{producto.cantidad}</span>
+      <span className={estilos.info}>
+        <span className={estilos.nombre}>{producto.nombre}</span>
+        <span className={estilos.meta}>{meta}</span>
+      </span>
+      <span className={estilos.precio}>{pesos(producto.importe)}</span>
+    </>
+  );
+
+  const clases = [
+    estilos.renglonItem,
+    mio ? estilos.mio : "",
+    ocupado ? estilos.ocupado : "",
+    pagado ? estilos.pagadoRenglon : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+
+  return alTocar ? (
+    <button type="button" className={clases} onClick={alTocar} disabled={ocupado}>
+      {contenido}
+    </button>
+  ) : (
+    <div className={clases}>{contenido}</div>
+  );
+}
+
+/** «Ana y Luis», no «Ana, Luis»: se lee en voz alta en una mesa. */
+function listar(nombres: string[]): string {
+  if (nombres.length <= 1) return nombres[0] ?? "";
+  return `${nombres.slice(0, -1).join(", ")} y ${nombres[nombres.length - 1]}`;
 }

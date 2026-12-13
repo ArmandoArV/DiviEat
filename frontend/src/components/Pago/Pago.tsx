@@ -8,7 +8,8 @@ import { Pantalla, TituloPantalla } from "@/components/Pantalla/Pantalla";
 import { crearCobro, ErrorDeApi, type CobroCreado } from "@/dominio/api";
 import { pesos } from "@/dominio/dinero";
 import { propina, PROPINA_SUGERIDA } from "@/dominio/propina";
-import { YO, type Orden } from "@/dominio/orden";
+import { loTuyo } from "@/dominio/orden";
+import { useComensal, useOrden } from "@/dominio/useOrden";
 import estilos from "./Pago.module.css";
 
 const PASOS = [
@@ -17,11 +18,9 @@ const PASOS = [
   "La mesa se actualiza al instante para todos.",
 ];
 
-export function Pago({ orden }: { orden: Orden }) {
-  const yo = orden.comensales.find((c) => c.id === YO)!;
-  const consumo = yo.consumo;
-  const laPropina = propina(consumo, PROPINA_SUGERIDA);
-  const total = consumo + laPropina;
+export function Pago({ numero }: { numero: string }) {
+  const { orden, cargando } = useOrden(numero);
+  const idComensal = useComensal(numero);
 
   const [cobro, setCobro] = useState<CobroCreado | null>(null);
   const [imagenQR, setImagenQR] = useState<string | null>(null);
@@ -37,16 +36,22 @@ export function Pago({ orden }: { orden: Orden }) {
       .catch(() => setError("Generamos el cobro pero no pudimos dibujar el QR."));
   }, [cobro]);
 
+  const yo = orden?.comensales.find((c) => c.id === idComensal);
+  const consumo = orden && idComensal ? loTuyo(orden, idComensal) : 0;
+  const laPropina = propina(consumo, PROPINA_SUGERIDA);
+  const total = consumo + laPropina;
+
   async function pagar() {
     setCobrando(true);
     setError(null);
     try {
+      if (!orden || !idComensal) return;
       setCobro(
         await crearCobro({
           orden: orden.numero,
-          comensal: yo.nombre,
+          comensal: idComensal,
           centavos: total,
-          concepto: `DiviEat · Mesa ${orden.mesa} · ${yo.nombre}`,
+          concepto: `DiviEat · Mesa ${orden.mesa} · ${yo?.nombre ?? ""}`,
         }),
       );
     } catch (fallo) {
@@ -62,6 +67,8 @@ export function Pago({ orden }: { orden: Orden }) {
       setCobrando(false);
     }
   }
+
+  if (cargando || !orden) return null;
 
   if (cobro) {
     return (

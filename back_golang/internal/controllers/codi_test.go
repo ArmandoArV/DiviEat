@@ -55,6 +55,33 @@ func (s *memoryStore) MarkPaid(_ context.Context, id, transactionID string) (boo
 	return true, nil
 }
 
+// ordersEnMemoria stands in for the order store.
+type ordersEnMemoria struct {
+	orden models.Order
+}
+
+func (o *ordersEnMemoria) Get(_ context.Context, _ string) (*models.Order, error) {
+	return &o.orden, nil
+}
+func (o *ordersEnMemoria) Save(_ context.Context, orden models.Order) error {
+	o.orden = orden
+	return nil
+}
+func (o *ordersEnMemoria) Claim(_ context.Context, _, _, _ string, _ bool) (*models.Order, error) {
+	return &o.orden, nil
+}
+func (o *ordersEnMemoria) AddDiner(_ context.Context, _ string, _ models.Diner) (*models.Order, error) {
+	return &o.orden, nil
+}
+func (o *ordersEnMemoria) SetDinerStatus(_ context.Context, _, dinerID string, status models.DinerStatus) (*models.Order, error) {
+	for i := range o.orden.Diners {
+		if o.orden.Diners[i].ID == dinerID {
+			o.orden.Diners[i].Status = status
+		}
+	}
+	return &o.orden, nil
+}
+
 // fakePey records what Pey would have received and answers a created QR.
 func fakePey(t *testing.T, seen *map[string]any) *httptest.Server {
 	t.Helper()
@@ -88,7 +115,7 @@ func TestTheAmountReachesPeyInPesosNotCents(t *testing.T) {
 	defer server.Close()
 
 	cfg := settings(server.URL, false)
-	ctrl := NewCodiController(classes.NewPeyClient("k", server.URL), newStore(), cfg)
+	ctrl := NewCodiController(classes.NewPeyClient("k", server.URL), newStore(), nil, cfg)
 
 	if _, err := ctrl.CreateCharge(context.Background(), models.CreateChargeRequest{
 		Order: "2471", Diner: "mariana", Cents: 27600,
@@ -114,7 +141,7 @@ func TestTestModeRefusesBeforeCallingPey(t *testing.T) {
 	defer server.Close()
 
 	cfg := settings(server.URL, true) // ceiling $1.00
-	ctrl := NewCodiController(classes.NewPeyClient("k", server.URL), newStore(), cfg)
+	ctrl := NewCodiController(classes.NewPeyClient("k", server.URL), newStore(), nil, cfg)
 
 	_, err := ctrl.CreateCharge(context.Background(), models.CreateChargeRequest{
 		Order: "2471", Diner: "mariana", Cents: 27600,
@@ -135,7 +162,7 @@ func TestUnderTheCeilingTestModeLetsItThrough(t *testing.T) {
 	defer server.Close()
 
 	cfg := settings(server.URL, true)
-	ctrl := NewCodiController(classes.NewPeyClient("k", server.URL), newStore(), cfg)
+	ctrl := NewCodiController(classes.NewPeyClient("k", server.URL), newStore(), nil, cfg)
 
 	charge, err := ctrl.CreateCharge(context.Background(), models.CreateChargeRequest{
 		Order: "2471", Diner: "mariana", Cents: 1,
@@ -150,7 +177,7 @@ func TestUnderTheCeilingTestModeLetsItThrough(t *testing.T) {
 
 func TestWithoutAKeyTheFailureIsClear(t *testing.T) {
 	cfg := settings("", false)
-	ctrl := NewCodiController(classes.NewPeyClient("", ""), newStore(), cfg)
+	ctrl := NewCodiController(classes.NewPeyClient("", ""), newStore(), nil, cfg)
 
 	_, err := ctrl.CreateCharge(context.Background(), models.CreateChargeRequest{
 		Order: "2471", Diner: "mariana", Cents: 1,
@@ -165,7 +192,7 @@ func TestARetryDoesNotChargeTwice(t *testing.T) {
 		ID: "qr-1", Order: "2471", Diner: "mariana", Cents: 100,
 		Status: types.ChargePending,
 	})
-	ctrl := NewCodiController(classes.NewPeyClient("k", ""), store, settings("", false))
+	ctrl := NewCodiController(classes.NewPeyClient("k", ""), store, nil, settings("", false))
 
 	event := models.QRPaymentReceived{
 		Type: "codi.qr.payment_received", CodiQRID: "qr-1", TransactionID: "tx-1",
@@ -202,3 +229,57 @@ func TestNumericReferenceSurvivesWhatItCan(t *testing.T) {
 }
 
 var _ = utils.Cents(0)
+
+func TestAConfirmedPaymentMovesTheTable(t *testing.T) {
+	// The moment that makes the product: Pey confirms, and everyone else's
+	// screen shows it without anyone refreshing.
+	store := newStore(models.Charge{
+		ID: "qr-1", Order: "2471", Diner: "mariana", Cents: 100,
+		Status: types.ChargePending,
+	})
+	mesa := &ordersEnMemoria{orden: models.Order{
+		Number: "2471",
+		Diners: []models.Diner{
+			{ID: "mariana", Name: "Mariana", Status: models.DinerPending},
+		},
+	}}
+	ctrl := NewCodiController(classes.NewPeyClient("k", ""), store, mesa, settings("", false))
+
+	evento := models.QRPaymentReceived{
+		Type: "codi.qr.payment_received", CodiQRID: "qr-1", TransactionID: "tx-1",
+	}
+	evento.Metadata.External = map[string]string{"order": "2471", "diner": "mariana"}
+
+	if _, err := ctrl.RegisterPayment(context.Background(), evento); err != nil {
+		t.Fatalf("RegisterPayment: %v", err)
+	}
+	if mesa.orden.Diners[0].Status != models.DinerPaid {
+		t.Errorf("el comensal quedo en %q, esperaba pagado", mesa.orden.Diners[0].Status)
+	}
+}
+
+func TestARetryDoesNotMoveTheTableTwice(t *testing.T) {
+	store := newStore(models.Charge{
+		ID: "qr-1", Order: "2471", Diner: "mariana", Cents: 100,
+		Status: types.ChargePending,
+	})
+	mesa := &ordersEnMemoria{orden: models.Order{
+		Number: "2471",
+		Diners: []models.Diner{{ID: "mariana", Status: models.DinerPending}},
+	}}
+	ctrl := NewCodiController(classes.NewPeyClient("k", ""), store, mesa, settings("", false))
+
+	evento := models.QRPaymentReceived{
+		Type: "codi.qr.payment_received", CodiQRID: "qr-1", TransactionID: "tx-1",
+	}
+	evento.Metadata.External = map[string]string{"order": "2471", "diner": "mariana"}
+
+	primera, _ := ctrl.RegisterPayment(context.Background(), evento)
+	segunda, err := ctrl.RegisterPayment(context.Background(), evento)
+	if err != nil {
+		t.Fatalf("un reintento no debe fallar: %v", err)
+	}
+	if !primera || segunda {
+		t.Errorf("primera=%v segunda=%v; Pey reintenta y el segundo golpe no debe aplicar", primera, segunda)
+	}
+}

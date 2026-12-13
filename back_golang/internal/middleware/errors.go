@@ -28,6 +28,12 @@ func ErrorHandler(c fiber.Ctx, err error) error {
 	case errors.Is(err, types.ErrInvalidSignature):
 		status, message = http.StatusUnauthorized, err.Error()
 
+	case errors.Is(err, types.ErrOrderNotFound):
+		status, message = http.StatusNotFound, err.Error()
+
+	case errors.Is(err, types.ErrNameRequired):
+		status, message = http.StatusBadRequest, err.Error()
+
 	case errors.Is(err, types.ErrChargeNotFound):
 		status, message = http.StatusNotFound, err.Error()
 

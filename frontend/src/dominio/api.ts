@@ -6,6 +6,7 @@
  */
 import type { Centavos } from "./dinero";
 import type { LecturaDeTicket } from "./ticket";
+import type { Orden } from "./orden";
 
 // Mismo origen: `next.config.ts` reenvia /api al backend desde el servidor.
 // Asi el telefono solo necesita alcanzar una direccion.
@@ -123,4 +124,44 @@ export function leerTicket(foto: Blob, nombre = "ticket.jpg"): Promise<LecturaDe
   // Sin `content-type` a mano: el navegador tiene que poner el boundary del
   // multipart, y fijarlo rompe el parseo del otro lado.
   return pedir<LecturaDeTicket>("/tickets/read", { method: "POST", body: cuerpo });
+}
+
+
+// --- la orden ---------------------------------------------------------------
+
+export function obtenerOrden(numero: string): Promise<Orden> {
+  return pedir<Orden>(`/orders/${encodeURIComponent(numero)}`);
+}
+
+export function unirseAMesa(
+  numero: string,
+  nombre: string,
+): Promise<{ orden: Orden; comensal: string }> {
+  return pedir(`/orders/${encodeURIComponent(numero)}/diners`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ nombre }),
+  });
+}
+
+/**
+ * Toma o suelta un renglón.
+ *
+ * Que alguien más ya lo tenga no es un conflicto: eso es un compartido, y se
+ * divide entre quienes lo pidieron.
+ */
+export function reclamar(
+  numero: string,
+  item: string,
+  comensal: string,
+  soltar = false,
+): Promise<Orden> {
+  return pedir<Orden>(
+    `/orders/${encodeURIComponent(numero)}/items/${encodeURIComponent(item)}/claim`,
+    {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ comensal, soltar }),
+    },
+  );
 }

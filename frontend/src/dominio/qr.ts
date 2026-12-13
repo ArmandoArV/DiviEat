@@ -1,4 +1,3 @@
-import { buscarOrden } from "./orden";
 
 /**
  * El QR apunta a una ORDEN. Puede llegar de tres formas y todas deben
@@ -33,8 +32,13 @@ function normalizar(codigo: string): string | null {
   return /^[A-Z0-9]{4,10}$/.test(limpio) ? limpio : null;
 }
 
-/** Un QR bien formado no basta: la orden tiene que existir y estar abierta. */
+/**
+ * El numero que lleva un QR, o null si no lleva ninguno.
+ *
+ * Que la orden exista lo decide el servidor, no esto: comprobarlo aqui
+ * exigiria una copia local de las mesas abiertas, que es justo lo que se
+ * quito. El escaner navega y la pantalla de la orden dice si no esta.
+ */
 export function ordenDelQR(texto: string): string | null {
-  const numero = interpretarQR(texto);
-  return numero && buscarOrden(numero) ? numero : null;
+  return interpretarQR(texto);
 }

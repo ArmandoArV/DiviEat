@@ -3,7 +3,6 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Button } from "@/components/Button/Button";
-import { buscarOrden } from "@/dominio/orden";
 import estilos from "./CodigoManual.module.css";
 
 /**
@@ -18,10 +17,7 @@ export function CodigoManual() {
   function entrar() {
     const numero = valor.trim().toUpperCase();
     if (!numero) return;
-    if (!buscarOrden(numero)) {
-      setError("No encontramos una orden abierta con ese número");
-      return;
-    }
+    // Si existe o no lo dice el servidor; la pantalla de la orden lo resuelve.
     router.push(`/orden/${numero}`);
   }
 
