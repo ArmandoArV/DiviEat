@@ -12,6 +12,7 @@ import (
 	"github.com/ArmandoArV/DiviEat/back_golang/internal/controllers"
 	"github.com/ArmandoArV/DiviEat/back_golang/internal/middleware"
 	"github.com/ArmandoArV/DiviEat/back_golang/internal/models"
+	"github.com/ArmandoArV/DiviEat/back_golang/internal/types"
 	"github.com/ArmandoArV/DiviEat/back_golang/internal/utils"
 )
 
@@ -20,6 +21,8 @@ func Register(
 	codi *controllers.CodiController,
 	ocr *controllers.OCRController,
 	orders *controllers.OrdersController,
+	auth *controllers.AuthController,
+	tokens *utils.TokenManager,
 	verifier *utils.WebhookVerifier,
 	cfg *config.Config,
 ) {
@@ -94,6 +97,44 @@ func Register(
 			return err
 		}
 		return c.JSON(orden)
+	})
+
+	authGroup := app.Group("/auth")
+
+	authGroup.Post("/register", func(c fiber.Ctx) error {
+		var in models.RegisterRequest
+		if err := c.Bind().JSON(&in); err != nil {
+			return fiber.NewError(fiber.StatusBadRequest, "malformed body")
+		}
+		res, err := auth.Register(c.Context(), in)
+		if err != nil {
+			return err
+		}
+		return c.Status(fiber.StatusCreated).JSON(res)
+	})
+
+	authGroup.Post("/login", func(c fiber.Ctx) error {
+		var in models.LoginRequest
+		if err := c.Bind().JSON(&in); err != nil {
+			return fiber.NewError(fiber.StatusBadRequest, "malformed body")
+		}
+		res, err := auth.Login(c.Context(), in)
+		if err != nil {
+			return err
+		}
+		return c.JSON(res)
+	})
+
+	authGroup.Get("/me", middleware.RequireAuth(tokens), func(c fiber.Ctx) error {
+		claims, ok := middleware.AuthClaims(c)
+		if !ok {
+			return types.ErrInvalidToken
+		}
+		user, err := auth.Me(c.Context(), claims.Sub)
+		if err != nil {
+			return err
+		}
+		return c.JSON(fiber.Map{"user": user})
 	})
 
 	codiGroup := app.Group("/codi")

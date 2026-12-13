@@ -9,19 +9,25 @@ import { Pantalla } from "@/components/Pantalla/Pantalla";
 import { ErrorDeApi, unirseAMesa } from "@/dominio/api";
 import { recordarComensal } from "@/dominio/orden";
 import { useOrden } from "@/dominio/useOrden";
+import { useAuth } from "@/hooks/useAuth";
 import estilos from "./Unirse.module.css";
 
 /**
  * Lo único que pedimos para entrar es el nombre: sin correo, sin contraseña
  * y sin descargar nada. Sirve para que los demás te identifiquen en la mesa.
+ *
+ * Quien ya tenga sesión iniciada lo encuentra prellenado, pero puede
+ * cambiarlo: el nombre es cómo te ven en ESTA mesa, no quién eres en la app.
  */
 export function Unirse({ numero }: { numero: string }) {
   const router = useRouter();
   const { orden, cargando } = useOrden(numero);
-  const [nombre, setNombre] = useState("");
+  const { usuario } = useAuth();
+  const [nombreEditado, setNombreEditado] = useState<string | null>(null);
   const [entrando, setEntrando] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const id = useId();
+  const nombre = nombreEditado ?? usuario?.name.slice(0, 24) ?? "";
   const listo = nombre.trim().length > 0;
 
   async function entrar() {
@@ -121,7 +127,7 @@ export function Unirse({ numero }: { numero: string }) {
           id={id}
           className={estilos.entrada}
           value={nombre}
-          onChange={(evento) => setNombre(evento.target.value)}
+          onChange={(evento) => setNombreEditado(evento.target.value)}
           placeholder="Tu nombre"
           autoComplete="given-name"
           enterKeyHint="go"

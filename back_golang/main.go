@@ -1,4 +1,4 @@
-// Command back_golang serves DiviEat's CoDi charges through Pey.
+// Command back_golang serves DiviEat's CoDi charges and user authentication.
 package main
 
 import (
@@ -44,17 +44,21 @@ func main() {
 	base := client.Database(cfg.DatabaseName)
 	charges := repositories.NewChargeRepository(base)
 	orders := repositories.NewOrderRepository(base)
+	users := repositories.NewUserRepository(base)
 
 	// Booting must not depend on Mongo being up: the API comes alive and
 	// /health says what is missing. Dying at startup only hides the cause.
 	if err := client.Ping(ctx, nil); err != nil {
-		slog.Warn("mongo is not answering; charges will fail until it does", "err", err)
+		slog.Warn("mongo is not answering; persistence will fail until it does", "err", err)
 	} else {
 		if err := charges.EnsureIndexes(ctx); err != nil {
 			slog.Warn("could not create the charge indexes", "err", err)
 		}
 		if err := orders.EnsureIndexes(ctx); err != nil {
 			slog.Warn("could not create the order indexes", "err", err)
+		}
+		if err := users.EnsureIndexes(ctx); err != nil {
+			slog.Warn("could not create the user indexes", "err", err)
 		}
 		// Never overwrites: a restart mid-demo must not undo what people
 		// just claimed.
@@ -68,6 +72,9 @@ func main() {
 
 	if !cfg.PeyConfigured() {
 		slog.Warn("PEY_API_KEY is empty; charges will answer 503 until it is set")
+	}
+	if !cfg.JWTSecretConfigured() {
+		slog.Warn("JWT_SECRET is not set; using default development secret")
 	}
 	if cfg.TestMode {
 		slog.Warn("test mode is on: charges above the ceiling are refused",
@@ -83,19 +90,23 @@ func main() {
 	}
 
 	app := fiber.New(fiber.Config{
-		AppName:      "DiviEat CoDi API",
+		AppName:      "DiviEat API",
 		ErrorHandler: middleware.ErrorHandler,
 	})
+	app.Use(middleware.CORS(cfg.CORSAllowOrigins))
 
 	// Without this the browser never even sends the request: the front end
 	// is served from a different origin than the API, and a failed preflight
-	// looks exactly like the backend being down.
+	// looks exactly like the backend being down. Authorization goes in the
+	// allowed headers because the session travels as a bearer token.
 	app.Use(fibercors.New(fibercors.Config{
 		AllowOrigins: cfg.AllowedOrigins,
 		AllowMethods: []string{fiber.MethodGet, fiber.MethodPost, fiber.MethodOptions},
-		AllowHeaders: []string{"Content-Type"},
+		AllowHeaders: []string{"Content-Type", "Authorization"},
 	}))
 
+	tokens := utils.NewTokenManager(cfg.JWTSecret, constants.AuthTokenTTL)
+	auth := controllers.NewAuthController(users, tokens)
 	codi := controllers.NewCodiController(
 		classes.NewPeyClient(cfg.PeyAPIKey, cfg.PeyBaseURL),
 		charges,
@@ -109,7 +120,8 @@ func main() {
 		slog.Warn("OCR_SERVICE_URL is empty; reading a ticket photo will answer 503")
 	}
 
-	routes.Register(app, codi, ocr, controllers.NewOrdersController(orders), verifier, cfg)
+	routes.Register(app, codi, ocr, controllers.NewOrdersController(orders),
+		auth, tokens, verifier, cfg)
 
 	slog.Info("listening", "port", cfg.Port)
 	if err := app.Listen(":" + cfg.Port); err != nil {
