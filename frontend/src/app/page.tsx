@@ -1,6 +1,8 @@
 import Link from "next/link";
+
+/** La mesa del demo. Vive en el servidor; esto solo es el atajo. */
+const ORDEN_DEMO = "2471";
 import { Button } from "@/components/Button/Button";
-import { ORDEN_DEMO } from "@/dominio/orden";
 import estilos from "./page.module.css";
 
 export default function Inicio() {
@@ -19,15 +21,15 @@ export default function Inicio() {
         </Link>
       </div>
       <div className={estilos.boton}>
-        <Link href={`/orden/${ORDEN_DEMO.numero}`}>
+        <Link href={`/orden/${ORDEN_DEMO}`}>
           <Button color="blanco">Entrar sin escanear (demo)</Button>
         </Link>
       </div>
 
       <p className={estilos.nota}>
         Para probar el escáner, abre{" "}
-        <Link href={`/orden/${ORDEN_DEMO.numero}/qr`} className={estilos.liga}>
-          el QR de la orden {ORDEN_DEMO.numero}
+        <Link href={`/orden/${ORDEN_DEMO}/qr`} className={estilos.liga}>
+          el QR de la orden {ORDEN_DEMO}
         </Link>{" "}
         en otra pantalla y apúntale con el teléfono.
       </p>

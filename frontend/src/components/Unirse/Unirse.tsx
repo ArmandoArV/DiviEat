@@ -6,31 +6,68 @@ import { Avatar } from "@/components/Avatar/Avatar";
 import { Badge } from "@/components/Badge/Badge";
 import { Button } from "@/components/Button/Button";
 import { Pantalla } from "@/components/Pantalla/Pantalla";
-import type { Orden } from "@/dominio/orden";
+import { ErrorDeApi, unirseAMesa } from "@/dominio/api";
+import { recordarComensal } from "@/dominio/orden";
+import { useOrden } from "@/dominio/useOrden";
 import estilos from "./Unirse.module.css";
 
 /**
- * El campo y el boton de la barra inferior comparten estado, asi que la
- * pantalla entera vive en el cliente. Lo unico que pedimos para entrar es el
- * nombre: sin correo, sin contraseña y sin descargar nada.
+ * Lo único que pedimos para entrar es el nombre: sin correo, sin contraseña
+ * y sin descargar nada. Sirve para que los demás te identifiquen en la mesa.
  */
-export function Unirse({ orden }: { orden: Orden }) {
+export function Unirse({ numero }: { numero: string }) {
   const router = useRouter();
+  const { orden, cargando } = useOrden(numero);
   const [nombre, setNombre] = useState("");
+  const [entrando, setEntrando] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const id = useId();
   const listo = nombre.trim().length > 0;
-  const dentro = orden.comensales.filter((c) => c.id !== "mariana");
 
-  function entrar() {
-    if (listo) router.push(`/orden/${orden.numero}/cuenta`);
+  async function entrar() {
+    if (!listo || !orden) return;
+    setEntrando(true);
+    setError(null);
+    try {
+      const { comensal } = await unirseAMesa(orden.numero, nombre);
+      recordarComensal(orden.numero, comensal);
+      router.push(`/orden/${orden.numero}/cuenta`);
+    } catch (fallo) {
+      console.error("no se pudo entrar", fallo);
+      setError(
+        fallo instanceof ErrorDeApi
+          ? fallo.paraLaPersona
+          : "No pudimos entrar a la mesa. Inténtalo de nuevo.",
+      );
+      setEntrando(false);
+    }
+  }
+
+  if (cargando) return null;
+
+  if (!orden) {
+    return (
+      <Pantalla
+        barraInferior={
+          <Button onClick={() => router.push("/codigo")}>
+            Escribir el número de orden
+          </Button>
+        }
+      >
+        <h1 className={estilos.titulo}>No encontramos esa mesa</h1>
+        <p className={estilos.lugar}>
+          Puede que la cuenta ya se haya cerrado. Pídele el número al mesero.
+        </p>
+      </Pantalla>
+    );
   }
 
   return (
     <Pantalla
       barraInferior={
         <>
-          <Button onClick={entrar} disabled={!listo}>
-            Ver la cuenta
+          <Button onClick={entrar} disabled={!listo || entrando}>
+            {entrando ? "Entrando…" : "Ver la cuenta"}
           </Button>
           <p className={estilos.pie}>
             No necesitas descargar nada. Tu pago se procesa con tu banco.
@@ -55,7 +92,7 @@ export function Unirse({ orden }: { orden: Orden }) {
         </div>
         <div className={estilos.dentro}>
           <div className={estilos.avatares}>
-            {dentro.map((comensal) => (
+            {orden.comensales.map((comensal) => (
               <Avatar
                 key={comensal.id}
                 nombre={comensal.nombre}
@@ -64,7 +101,9 @@ export function Unirse({ orden }: { orden: Orden }) {
             ))}
           </div>
           <p className={estilos.cuantos}>
-            {dentro.length} personas ya están dentro
+            {orden.comensales.length}{" "}
+            {orden.comensales.length === 1 ? "persona ya está" : "personas ya están"}{" "}
+            dentro
           </p>
         </div>
       </section>
@@ -91,6 +130,11 @@ export function Unirse({ orden }: { orden: Orden }) {
         <p className={estilos.ayuda}>
           Así te verán los demás en la mesa. No pedimos correo ni contraseña.
         </p>
+        {error ? (
+          <p className={estilos.ayuda} role="alert">
+            {error}
+          </p>
+        ) : null}
       </form>
     </Pantalla>
   );

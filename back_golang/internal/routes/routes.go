@@ -19,6 +19,7 @@ func Register(
 	app *fiber.App,
 	codi *controllers.CodiController,
 	ocr *controllers.OCRController,
+	orders *controllers.OrdersController,
 	verifier *utils.WebhookVerifier,
 	cfg *config.Config,
 ) {
@@ -30,6 +31,56 @@ func Register(
 			"testMode":      cfg.TestMode,
 			"testCeiling":   cfg.TestMaxAmount.Display(),
 		})
+	})
+
+	// --- la orden -------------------------------------------------------
+	// Es la fuente de la verdad de la mesa: lo que ve cada telefono sale de
+	// aqui, no de datos horneados en el cliente, que es lo que permite que
+	// dos personas compartan una cuenta.
+	ordenes := app.Group("/orders")
+
+	ordenes.Get("/:numero", func(c fiber.Ctx) error {
+		orden, err := orders.Get(c.Context(), c.Params("numero"))
+		if err != nil {
+			return err
+		}
+		return c.JSON(orden)
+	})
+
+	ordenes.Post("/:numero/diners", func(c fiber.Ctx) error {
+		var cuerpo struct {
+			Nombre string `json:"nombre"`
+		}
+		if err := c.Bind().JSON(&cuerpo); err != nil {
+			return fiber.NewError(fiber.StatusBadRequest, "cuerpo mal formado")
+		}
+		orden, idComensal, err := orders.Join(c.Context(), c.Params("numero"), cuerpo.Nombre)
+		if err != nil {
+			return err
+		}
+		return c.Status(fiber.StatusCreated).JSON(fiber.Map{
+			"orden":    orden,
+			"comensal": idComensal,
+		})
+	})
+
+	ordenes.Post("/:numero/items/:item/claim", func(c fiber.Ctx) error {
+		var cuerpo struct {
+			Comensal string `json:"comensal"`
+			Soltar   bool   `json:"soltar"`
+		}
+		if err := c.Bind().JSON(&cuerpo); err != nil {
+			return fiber.NewError(fiber.StatusBadRequest, "cuerpo mal formado")
+		}
+		if cuerpo.Comensal == "" {
+			return fiber.NewError(fiber.StatusBadRequest, "falta el comensal")
+		}
+		orden, err := orders.Claim(c.Context(), c.Params("numero"),
+			c.Params("item"), cuerpo.Comensal, !cuerpo.Soltar)
+		if err != nil {
+			return err
+		}
+		return c.JSON(orden)
 	})
 
 	codiGroup := app.Group("/codi")

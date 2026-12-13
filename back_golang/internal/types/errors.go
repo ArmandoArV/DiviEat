@@ -57,3 +57,9 @@ type UnreadableTicketError struct {
 }
 
 func (e *UnreadableTicketError) Error() string { return e.Reason }
+
+// ErrOrderNotFound means the QR or the typed number names no open order.
+var ErrOrderNotFound = errors.New("no encontramos una orden abierta con ese número")
+
+// ErrNameRequired: joining a table asks for nothing but a name.
+var ErrNameRequired = errors.New("necesitamos tu nombre para que los demás te identifiquen")

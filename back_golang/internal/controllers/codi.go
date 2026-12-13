@@ -9,6 +9,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"log/slog"
 	"time"
 
 	"github.com/ArmandoArV/DiviEat/back_golang/internal/classes"
@@ -22,11 +23,17 @@ import (
 type CodiController struct {
 	pey     *classes.PeyClient
 	charges repositories.ChargeStore
+	orders  repositories.OrderStore
 	cfg     *config.Config
 }
 
-func NewCodiController(pey *classes.PeyClient, charges repositories.ChargeStore, cfg *config.Config) *CodiController {
-	return &CodiController{pey: pey, charges: charges, cfg: cfg}
+func NewCodiController(
+	pey *classes.PeyClient,
+	charges repositories.ChargeStore,
+	orders repositories.OrderStore,
+	cfg *config.Config,
+) *CodiController {
+	return &CodiController{pey: pey, charges: charges, orders: orders, cfg: cfg}
 }
 
 func (c *CodiController) CreateCharge(ctx context.Context, in models.CreateChargeRequest) (*models.ChargeCreated, error) {
@@ -107,7 +114,29 @@ func (c *CodiController) RegisterPayment(ctx context.Context, event models.QRPay
 	if event.Type != constants.PeyQRPaymentEvent {
 		return false, nil
 	}
-	return c.charges.MarkPaid(ctx, event.CodiQRID, event.TransactionID)
+
+	aplicado, err := c.charges.MarkPaid(ctx, event.CodiQRID, event.TransactionID)
+	if err != nil || !aplicado {
+		return aplicado, err
+	}
+
+	// This is what makes the table live: the moment Pey confirms, everyone
+	// else's screen shows it. The order carries the identifiers because
+	// numRef only takes digits, so they ride in the charge's metadata and
+	// come back here untouched.
+	if c.orders != nil && event.Order() != "" && event.Diner() != "" {
+		if _, err := c.orders.SetDinerStatus(
+			ctx, event.Order(), event.Diner(), models.DinerPaid,
+		); err != nil {
+			// The payment happened and the charge is recorded; failing the
+			// webhook now would make Pey retry a payment already taken.
+			// Logged loudly instead, because the table is out of date until
+			// someone fixes it.
+			slog.Error("el cobro se registro pero la orden no se actualizo",
+				"orden", event.Order(), "comensal", event.Diner(), "err", err)
+		}
+	}
+	return true, nil
 }
 
 func (c *CodiController) ChargesForOrder(ctx context.Context, order string) ([]models.Charge, error) {

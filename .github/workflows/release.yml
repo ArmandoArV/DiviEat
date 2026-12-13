@@ -53,8 +53,9 @@ jobs:
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
           subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
 
-      # Primera pasada: crea lo que falte. Es idempotente, asi que correrla
-      # siempre cuesta poco y evita que la infraestructura se quede atras.
+      # Solo infraestructura: registro, entorno y base. Las aplicaciones van
+      # en su propia plantilla, que exige las imagenes y por tanto no puede
+      # correr antes de que existan.
       - name: Provisionar la infraestructura
         id: infra
         run: |
@@ -66,16 +67,16 @@ jobs:
               projectName="$PROJECT" \
               environmentName="$ENVIRONMENT" \
               location="$LOCATION" \
-              minReplicas="${{ inputs.minReplicas || '1' }}" \
-              testMode="${{ inputs.testMode || 'true' }}" \
-              peyApiKey="${{ secrets.PEY_API_KEY }}" \
-              peyWebhookSecret="${{ secrets.PEY_WEBHOOK_SECRET }}" \
-              mongodbUri="${{ secrets.MONGODB_URI }}" \
             --query properties.outputs \
             --output json > salida.json
 
           echo "registry=$(jq -r .registryName.value salida.json)" >> "$GITHUB_OUTPUT"
           echo "grupo=$(jq -r .resourceGroup.value salida.json)" >> "$GITHUB_OUTPUT"
+          echo "entorno=$(jq -r .environmentId.value salida.json)" >> "$GITHUB_OUTPUT"
+
+          # La cadena de Cosmos sale de la plantilla y nunca se imprime.
+          echo "::add-mask::$(jq -r .mongodbUri.value salida.json)"
+          echo "mongo=$(jq -r .mongodbUri.value salida.json)" >> "$GITHUB_OUTPUT"
 
       - name: Etiqueta de esta version
         id: tag
@@ -107,22 +108,30 @@ jobs:
           for pid in $api $web $ocr; do wait "$pid" || fallo=1; done
           exit $fallo
 
-      # Segunda pasada: ahora que las imagenes existen, apuntar las apps.
+      # Ahora que las imagenes existen, las aplicaciones.
       - name: Desplegar
         id: desplegar
         env:
           ACR: ${{ steps.infra.outputs.registry }}
           TAG: ${{ steps.tag.outputs.tag }}
+          GRUPO: ${{ steps.infra.outputs.grupo }}
         run: |
           servidor="${ACR}.azurecr.io"
-          az deployment sub create \
+
+          # La base la crea la infraestructura; el secreto del repositorio solo
+          # se usa si alguien apago `deployDatabase` para traer la suya.
+          mongo="${{ steps.infra.outputs.mongo }}"
+          if [ -z "$mongo" ]; then mongo="${{ secrets.MONGODB_URI }}"; fi
+
+          az deployment group create \
+            --resource-group "$GRUPO" \
             --name "divieat-apps-${{ github.run_number }}" \
-            --location "$LOCATION" \
-            --template-file back_golang/infra/main.bicep \
+            --template-file back_golang/infra/apps.bicep \
             --parameters \
               projectName="$PROJECT" \
               environmentName="$ENVIRONMENT" \
-              location="$LOCATION" \
+              environmentId="${{ steps.infra.outputs.entorno }}" \
+              registryName="$ACR" \
               minReplicas="${{ inputs.minReplicas || '1' }}" \
               testMode="${{ inputs.testMode || 'true' }}" \
               apiImage="${servidor}/api:${TAG}" \
@@ -130,7 +139,7 @@ jobs:
               ocrImage="${servidor}/ocr:${TAG}" \
               peyApiKey="${{ secrets.PEY_API_KEY }}" \
               peyWebhookSecret="${{ secrets.PEY_WEBHOOK_SECRET }}" \
-              mongodbUri="${{ secrets.MONGODB_URI }}" \
+              mongodbUri="$mongo" \
             --query properties.outputs \
             --output json > salida.json
 

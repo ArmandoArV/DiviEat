@@ -1,7 +1,7 @@
 import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 import QRCode from "qrcode";
-import { buscarOrden } from "@/dominio/orden";
+import { obtenerOrden } from "@/dominio/api";
 import estilos from "./page.module.css";
 
 // El QR tiene que apuntar al host desde el que se sirve: en pruebas eso es la
@@ -17,7 +17,8 @@ export default async function PaginaQR({
   params: Promise<{ numero: string }>;
 }) {
   const { numero } = await params;
-  const orden = buscarOrden(numero);
+  // Se pide al servidor, que es quien sabe si la mesa existe.
+  const orden = await obtenerOrden(numero).catch(() => null);
   if (!orden) notFound();
 
   const cabeceras = await headers();

@@ -1,14 +1,19 @@
+/**
+ * La orden, tal como la sirve la API.
+ *
+ * Antes vivía horneada en el cliente, y por eso dos teléfonos nunca veían lo
+ * mismo: cada uno tenía su copia y nada de lo que hacía uno llegaba al otro.
+ * Ahora la fuente de la verdad es el servidor, que es lo que permite que una
+ * mesa se divida entre varias personas.
+ */
 import type { Centavos } from "./dinero";
 
-export type EstadoComensal = "pagado" | "pagando" | "pendiente";
+export type EstadoComensal = "pendiente" | "pagando" | "pagado";
 
 export type Comensal = {
   id: string;
   nombre: string;
   estado: EstadoComensal;
-  /** Lo que le toca de consumo, sin propina. */
-  consumo: Centavos;
-  /** Color de identidad, el que lo distingue al entrar. */
   color: string;
 };
 
@@ -16,21 +21,13 @@ export type Producto = {
   id: string;
   nombre: string;
   cantidad: number;
-  /** Importe del renglon completo, no unitario. */
+  /** Importe del renglón completo, no unitario. */
   importe: Centavos;
-  /** Ids de quienes lo pidieron. Vacio = nadie lo ha reclamado todavia. */
+  /** Ids de quienes lo pidieron. Vacío = nadie lo ha reclamado. */
   de: string[];
-  /** Un compartido se divide entre quienes lo pidieron, no entre toda la mesa. */
-  compartido?: boolean;
+  compartido: boolean;
 };
 
-/**
- * La unidad es la ORDEN, no la mesa: una mesa se reusa varias veces en la
- * noche y la orden es lo que abre, acumula y se cierra — es tambien como la
- * numeran los POS mexicanos («ORDEN NO. 29» en SOFT RESTAURANT) y como la
- * cierra el golden path del hackathon («se marca como orden completada»).
- * La mesa pasa a ser un atributo de la orden: donde se esta sirviendo.
- */
 export type Orden = {
   numero: string;
   mesa: number;
@@ -40,62 +37,50 @@ export type Orden = {
   total: Centavos;
   comensales: Comensal[];
   productos: Producto[];
+  cobrado: Centavos;
+  porCobrar: Centavos;
+  /** Lo que nadie ha tomado. La mesa no cierra mientras esto no sea cero. */
+  sinAsignar: Centavos;
 };
 
 /**
- * Datos canonicos del demo. Las cifras estan cuadradas contra las pantallas
- * del Figma: la suma de los renglones da exactamente el total, y la suma de
- * los consumos por comensal tambien. No los cambies sueltos.
+ * Lo que te toca a ti, compartidos incluidos.
+ *
+ * Se calcula igual que en el servidor —a centavos enteros, el sobrante de a
+ * uno para los primeros— porque la pantalla tiene que coincidir con el cobro.
+ * El importe que se cobra lo decide el servidor; esto solo es lo que se
+ * muestra mientras tanto.
  */
-export const ORDEN_DEMO: Orden = {
-  numero: "2471",
-  mesa: 7,
-  restaurante: "La Nortestense",
-  direccion: "Av. Revolución 120",
-  abiertaDesde: "20:15",
-  total: 124000,
-  comensales: [
-    { id: "ana", nombre: "Ana", estado: "pagado", consumo: 39000, color: "var(--color-rose-base)" },
-    { id: "luis", nombre: "Luis", estado: "pagando", consumo: 13500, color: "var(--color-teal-base)" },
-    { id: "mariana", nombre: "Mariana", estado: "pendiente", consumo: 24000, color: "var(--color-primary-base)" },
-    { id: "sofia", nombre: "Sofía", estado: "pendiente", consumo: 47500, color: "var(--color-amber-base)" },
-  ],
-  productos: [
-    { id: "tacos", nombre: "Tacos de pastor", cantidad: 4, importe: 24000, de: ["ana"] },
-    { id: "cerveza", nombre: "Cerveza clara", cantidad: 2, importe: 15000, de: ["ana"] },
-    { id: "guacamole", nombre: "Guacamole", cantidad: 1, importe: 12000, de: ["luis", "mariana", "sofia"], compartido: true },
-    { id: "flautas", nombre: "Flautas de pollo", cantidad: 1, importe: 14500, de: [] },
-    { id: "horchata", nombre: "Agua de horchata", cantidad: 1, importe: 5500, de: [] },
-    { id: "michelada", nombre: "Michelada", cantidad: 1, importe: 9500, de: [] },
-    { id: "quesadillas", nombre: "Quesadillas", cantidad: 3, importe: 19500, de: [] },
-    { id: "flan", nombre: "Flan napolitano", cantidad: 2, importe: 24000, de: [] },
-  ],
-};
-
-/** Quien eres en el demo: el flujo se cuenta desde Mariana. */
-export const YO = "mariana";
-
-export function cobrado(orden: Orden): Centavos {
-  return orden.comensales
-    .filter((c) => c.estado === "pagado")
-    .reduce((suma, c) => suma + c.consumo, 0);
+export function loTuyo(orden: Orden, comensal: string): Centavos {
+  let total = 0;
+  for (const producto of orden.productos) {
+    const posicion = producto.de.indexOf(comensal);
+    if (posicion === -1) continue;
+    const entre = producto.de.length;
+    const base = Math.floor(producto.importe / entre);
+    total += base + (posicion < producto.importe - base * entre ? 1 : 0);
+  }
+  return total;
 }
 
-export function porCobrar(orden: Orden): Centavos {
-  return orden.total - cobrado(orden);
+/** Quién eres en este teléfono. Muere al cerrar la pestaña, como la sesión. */
+const LLAVE = "divieat:comensal";
+
+export function recordarComensal(orden: string, id: string): void {
+  sessionStorage.setItem(LLAVE, JSON.stringify({ orden, id }));
 }
 
-export function buscarOrden(numero: string): Orden | null {
-  return numero.trim().toUpperCase() === ORDEN_DEMO.numero ? ORDEN_DEMO : null;
+export function comensalGuardado(orden: string): string | null {
+  try {
+    const guardado = JSON.parse(sessionStorage.getItem(LLAVE) ?? "null");
+    return guardado?.orden === orden ? guardado.id : null;
+  } catch {
+    return null;
+  }
 }
 
-/**
- * En la cuenta el avatar no te identifica, te dice como vas: verde pagado,
- * teal cobrandose, naranja tu, gris pendiente. Es la misma lectura que usa el
- * mesero en su panel.
- */
-export function colorPorEstado(comensal: Comensal): string {
-  if (comensal.id === YO) return "var(--color-primary-base)";
+export function colorPorEstado(comensal: Comensal, yo: string | null): string {
+  if (comensal.id === yo) return "var(--color-primary-base)";
   return {
     pagado: "var(--color-success-base)",
     pagando: "var(--color-teal-base)",

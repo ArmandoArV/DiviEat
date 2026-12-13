@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { interpretarQR, ordenDelQR } from "./qr";
-import { ORDEN_DEMO } from "./orden";
 
 test("lee el numero de orden en los tres formatos que puede traer un QR", () => {
   // El portamenus imprime una URL; el host cambia entre produccion y pruebas.
@@ -30,7 +29,9 @@ test("rechaza lo que no puede ser un numero de orden", () => {
   );
 });
 
-test("un QR bien formado no basta: la orden tiene que existir", () => {
-  assert.equal(ordenDelQR(`https://divieat.mx/orden/${ORDEN_DEMO.numero}`), ORDEN_DEMO.numero);
-  assert.equal(ordenDelQR("9999"), null, "formato valido, orden inexistente");
+test("ordenDelQR entrega el numero, y que exista lo decide el servidor", () => {
+  // Comprobarlo aqui exigiria una copia local de las mesas abiertas, que es
+  // justo lo que se quito al hacer del servidor la fuente de la verdad.
+  assert.equal(ordenDelQR("https://divieat.mx/orden/2471"), "2471");
+  assert.equal(ordenDelQR("no-es-un-codigo!"), null);
 });

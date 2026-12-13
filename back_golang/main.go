@@ -41,14 +41,28 @@ func main() {
 	}
 	defer func() { _ = client.Disconnect(context.Background()) }()
 
-	charges := repositories.NewChargeRepository(client.Database(cfg.DatabaseName))
+	base := client.Database(cfg.DatabaseName)
+	charges := repositories.NewChargeRepository(base)
+	orders := repositories.NewOrderRepository(base)
 
 	// Booting must not depend on Mongo being up: the API comes alive and
 	// /health says what is missing. Dying at startup only hides the cause.
 	if err := client.Ping(ctx, nil); err != nil {
 		slog.Warn("mongo is not answering; charges will fail until it does", "err", err)
-	} else if err := charges.EnsureIndexes(ctx); err != nil {
-		slog.Warn("could not create the charge indexes", "err", err)
+	} else {
+		if err := charges.EnsureIndexes(ctx); err != nil {
+			slog.Warn("could not create the charge indexes", "err", err)
+		}
+		if err := orders.EnsureIndexes(ctx); err != nil {
+			slog.Warn("could not create the order indexes", "err", err)
+		}
+		// Never overwrites: a restart mid-demo must not undo what people
+		// just claimed.
+		if sembrada, err := repositories.Seed(ctx, orders); err != nil {
+			slog.Warn("could not seed the demo order", "err", err)
+		} else if sembrada {
+			slog.Info("demo order seeded", "order", repositories.MesaDemo().Number)
+		}
 	}
 
 	if !cfg.PeyConfigured() {
@@ -84,6 +98,7 @@ func main() {
 	codi := controllers.NewCodiController(
 		classes.NewPeyClient(cfg.PeyAPIKey, cfg.PeyBaseURL),
 		charges,
+		orders,
 		cfg,
 	)
 	ocr := controllers.NewOCRController(
@@ -93,7 +108,7 @@ func main() {
 		slog.Warn("OCR_SERVICE_URL is empty; reading a ticket photo will answer 503")
 	}
 
-	routes.Register(app, codi, ocr, verifier, cfg)
+	routes.Register(app, codi, ocr, controllers.NewOrdersController(orders), verifier, cfg)
 
 	slog.Info("listening", "port", cfg.Port)
 	if err := app.Listen(":" + cfg.Port); err != nil {
