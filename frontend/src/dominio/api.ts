@@ -165,3 +165,17 @@ export function reclamar(
     },
   );
 }
+
+
+/**
+ * Devuelve la mesa a como empezó.
+ *
+ * Sin esto una mesa es de un solo uso: tras una vuelta todo está reclamado y
+ * el siguiente no tiene qué tocar. Redesplegar para limpiarla no es opción
+ * delante de nadie.
+ */
+export function reiniciarOrden(numero: string): Promise<Orden> {
+  return pedir<Orden>(`/orders/${encodeURIComponent(numero)}/reset`, {
+    method: "POST",
+  });
+}

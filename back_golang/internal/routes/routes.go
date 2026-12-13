@@ -47,6 +47,19 @@ func Register(
 		return c.JSON(orden)
 	})
 
+	// Las mesas sembradas, para la hoja de QR.
+	ordenes.Get("/", func(c fiber.Ctx) error {
+		return c.JSON(fiber.Map{"demos": orders.Demos()})
+	})
+
+	ordenes.Post("/:numero/reset", func(c fiber.Ctx) error {
+		orden, err := orders.Reset(c.Context(), c.Params("numero"))
+		if err != nil {
+			return err
+		}
+		return c.JSON(orden)
+	})
+
 	ordenes.Post("/:numero/diners", func(c fiber.Ctx) error {
 		var cuerpo struct {
 			Nombre string `json:"nombre"`

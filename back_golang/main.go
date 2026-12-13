@@ -58,10 +58,11 @@ func main() {
 		}
 		// Never overwrites: a restart mid-demo must not undo what people
 		// just claimed.
-		if sembrada, err := repositories.Seed(ctx, orders); err != nil {
-			slog.Warn("could not seed the demo order", "err", err)
-		} else if sembrada {
-			slog.Info("demo order seeded", "order", repositories.MesaDemo().Number)
+		if cuantas, err := repositories.Seed(ctx, orders); err != nil {
+			slog.Warn("could not seed the demo orders", "err", err)
+		} else if cuantas > 0 {
+			slog.Info("demo orders seeded", "count", cuantas,
+				"numbers", repositories.NumerosDemo())
 		}
 	}
 

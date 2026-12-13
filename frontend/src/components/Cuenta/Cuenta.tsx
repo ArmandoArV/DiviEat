@@ -6,7 +6,7 @@ import { Avatar } from "@/components/Avatar/Avatar";
 import { Badge } from "@/components/Badge/Badge";
 import { Button } from "@/components/Button/Button";
 import { Pantalla, TituloPantalla } from "@/components/Pantalla/Pantalla";
-import { reclamar } from "@/dominio/api";
+import { reclamar, reiniciarOrden } from "@/dominio/api";
 import { pesos } from "@/dominio/dinero";
 import { colorPorEstado, loTuyo, type Producto } from "@/dominio/orden";
 import { useComensal, useOrden } from "@/dominio/useOrden";
@@ -16,11 +16,24 @@ export function Cuenta({ numero }: { numero: string }) {
   const { orden, cargando, setOrden } = useOrden(numero);
   const yo = useComensal(numero);
   const [tocando, setTocando] = useState<string | null>(null);
+  const [reiniciando, setReiniciando] = useState(false);
 
   if (cargando || !orden) return null;
 
   const avance = Math.round((orden.cobrado / orden.total) * 100);
   const mio = yo ? loTuyo(orden, yo) : 0;
+
+  async function reiniciar() {
+    if (!orden) return;
+    setReiniciando(true);
+    try {
+      setOrden(await reiniciarOrden(orden.numero));
+    } catch (fallo) {
+      console.error("no se pudo reiniciar", fallo);
+    } finally {
+      setReiniciando(false);
+    }
+  }
 
   async function alternar(producto: Producto) {
     if (!yo || !orden) return;
@@ -134,6 +147,16 @@ export function Cuenta({ numero }: { numero: string }) {
           />
         ))}
       </div>
+
+      {/* Discreto: le sirve a quien prueba, no a quien está cenando. */}
+      <button
+        type="button"
+        className={estilos.reiniciar}
+        onClick={reiniciar}
+        disabled={reiniciando}
+      >
+        {reiniciando ? "Reiniciando…" : "Reiniciar esta mesa para la siguiente persona"}
+      </button>
     </Pantalla>
   );
 }
