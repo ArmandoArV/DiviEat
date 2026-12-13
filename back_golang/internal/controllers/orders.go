@@ -77,6 +77,21 @@ func (c *OrdersController) Claim(ctx context.Context, number, itemID, dinerID st
 	return &vista, nil
 }
 
+// Reset puts a demo table back how it started. It is deliberately a normal
+// endpoint and not a hidden one: whoever is testing has to be able to clear
+// the table themselves, from the phone, without anyone redeploying.
+func (c *OrdersController) Reset(ctx context.Context, number string) (*models.OrderView, error) {
+	if err := repositories.Reset(ctx, c.orders, normalizar(number)); err != nil {
+		return nil, err
+	}
+	return c.Get(ctx, number)
+}
+
+// Demos lists the seeded tables, for the sheet of QR codes.
+func (c *OrdersController) Demos() []string {
+	return repositories.NumerosDemo()
+}
+
 func (c *OrdersController) SetStatus(ctx context.Context, number, dinerID string, status models.DinerStatus) (*models.OrderView, error) {
 	order, err := c.orders.SetDinerStatus(ctx, normalizar(number), dinerID, status)
 	if err != nil {

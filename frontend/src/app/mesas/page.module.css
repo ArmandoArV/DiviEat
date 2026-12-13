@@ -1,0 +1,60 @@
+.hoja {
+  min-height: 100dvh;
+  padding: var(--space-6) var(--space-5);
+}
+
+.titulo {
+  font-size: 28px;
+  font-weight: var(--peso-black);
+  text-align: center;
+}
+
+.instruccion {
+  max-width: 560px;
+  margin: var(--space-3) auto 0;
+  color: var(--color-text-secondary);
+  font-size: 16px;
+  line-height: 23px;
+  text-align: center;
+}
+
+.rejilla {
+  display: grid;
+  gap: var(--space-5);
+  margin: var(--space-6) auto 0;
+  max-width: 900px;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+}
+
+.tarjeta {
+  padding: var(--space-5);
+  border: 2px solid var(--color-border-default);
+  border-radius: var(--radius-xl);
+  background: var(--color-surface-base);
+  text-align: center;
+  break-inside: avoid;
+}
+
+.codigo svg {
+  width: 100%;
+  height: auto;
+  max-width: 180px;
+}
+
+.mesa {
+  margin-top: var(--space-3);
+  font-size: 22px;
+  font-weight: var(--peso-black);
+}
+
+.orden {
+  color: var(--color-text-secondary);
+  font-size: 14px;
+  font-weight: var(--peso-bold);
+}
+
+@media print {
+  .instruccion {
+    display: none;
+  }
+}
